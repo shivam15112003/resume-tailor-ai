@@ -4877,5 +4877,188 @@ initRecovery();
   fetchCode();
 })();
 </script>
+<!-- RTA PAGES: split long page into steps -->
+<style>
+.rta-hide{display:none!important}
+.rta-pagenav{position:sticky;top:57px;z-index:49;background:var(--bg,#fff);border-bottom:1px solid var(--line,#e3e8ef);padding:10px 0}
+.rta-pagenav .wrap{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.rta-pagenav button{appearance:none;border:1.5px solid var(--line,#d7dee8);background:var(--surface,#fff);color:var(--ink,#16233a);border-radius:999px;padding:9px 16px;font-weight:800;font-size:.92rem;cursor:pointer;display:inline-flex;gap:8px;align-items:center}
+.rta-pagenav button .n{display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--line,#e3e8ef);align-items:center;justify-content:center;font-size:.75rem}
+.rta-pagenav button.active{background:var(--dark,#10233f);color:#fff;border-color:var(--dark,#10233f)}
+.rta-pagenav button.active .n{background:rgba(255,255,255,.25)}
+.rta-pagenav button.done .n{background:#1d9d63;color:#fff}
+.rta-stepbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:26px auto 6px;max-width:1120px;padding:0 20px}
+.rta-empty{border:1.5px dashed var(--line,#d7dee8);border-radius:16px;padding:26px;text-align:center;color:var(--muted,#5b6b82);margin-top:22px}
+.rta-empty b{color:var(--ink,#16233a);display:block;font-size:1.05rem;margin-bottom:6px}
+.rta-dl-card{border:1.5px solid var(--line,#e3e8ef);border-radius:18px;padding:22px;margin:0 0 34px;background:var(--surface,#fff)}
+.rta-dl-card h3{margin:0 0 6px}
+.rta-dl-card p{color:var(--muted,#5b6b82);margin:0 0 14px}
+.rta-dl-row{display:flex;gap:10px;flex-wrap:wrap}
+@media(max-width:640px){.rta-pagenav{top:53px}.rta-pagenav button{padding:8px 12px;font-size:.85rem}}
+</style>
+<script>
+(function(){
+"use strict";
+var PAGES=[
+ {id:"home",label:"Home"},
+ {id:"score",label:"Score"},
+ {id:"tailor",label:"Tailor"},
+ {id:"cover",label:"Cover letter"},
+ {id:"pricing",label:"Download & pricing"}
+];
+var current="home",userFlow=null;
+function $(id){return document.getElementById(id)}
+function q(s){return document.querySelector(s)}
+function qa(s){return Array.prototype.slice.call(document.querySelectorAll(s))}
+
+/* ---- assign elements to pages ---- */
+var groups={home:[],score:[],tailor:[],cover:[],pricing:[]};
+function add(page,el){if(el)groups[page].push(el)}
+add("home",q(".hero"));add("home",$("how"));
+add("pricing",$("pricing"));add("pricing",$("buy"));add("pricing",$("faq"));add("pricing",$("terms"));
+/* app section shell shows on score/tailor/cover; its workspace children split below */
+var app=$("app"),workspace=$("workspace");
+var scoreKids=["flowSteps","geminiOptional","scoreError","results"];
+if(workspace){
+  Array.prototype.slice.call(workspace.children).forEach(function(el){
+    if(el.id==="resumeOutput")add("tailor",el);
+    else if(el.id==="coverOutput"||el.id==="coverOptional")add("cover",el);
+    else add("score",el);
+  });
+}
+/* placeholders for empty tailor/cover */
+function emptyBox(id,title,text,btnLabel,btnPage){
+  var d=document.createElement("div");d.className="rta-empty";d.id=id;
+  d.innerHTML="<b></b><span></span><div style='margin-top:14px'><button class='btn btn-primary' type='button'></button></div>";
+  d.querySelector("b").textContent=title;d.querySelector("span").textContent=text;
+  var b=d.querySelector("button");b.textContent=btnLabel;
+  b.addEventListener("click",function(){go(btnPage)});
+  return d;
+}
+var tailorEmpty=emptyBox("rtaTailorEmpty","No tailored resume yet","Score your resume first, add your Gemini API key, then tap “Tailor my resume for this job”. Your tailored resume, before/after scores and downloads will appear here.","Go to Score","score");
+var coverEmpty=emptyBox("rtaCoverEmpty","No cover letter yet","Add your resume and job on the Score page, then make your cover letter above. It will appear here, scored and ready to download.","Go to Score","score");
+if(workspace){workspace.appendChild(tailorEmpty);workspace.appendChild(coverEmpty)}
+add("tailor",tailorEmpty);add("cover",coverEmpty);
+
+/* download shortcuts on pricing page */
+var pricingSec=$("pricing");
+if(pricingSec){
+  var wrap=pricingSec.querySelector(".wrap");
+  var card=document.createElement("div");card.className="rta-dl-card";card.id="rtaDownloadCard";
+  card.innerHTML="<h3>Download your files</h3><p>Your tailored resume and cover letter downloads live here too. Make them first on the Tailor and Cover letter pages — then download PDF or DOCX in one tap.</p><div class='rta-dl-row'>"+
+   "<button class='btn btn-dark' type='button' data-dl='downloadPdfBtn'>Resume PDF</button>"+
+   "<button class='btn btn-outline' type='button' data-dl='downloadDocxBtn'>Resume DOCX</button>"+
+   "<button class='btn btn-dark' type='button' data-dl='coverDownloadPdfBtn'>Cover letter PDF</button>"+
+   "<button class='btn btn-outline' type='button' data-dl='coverDownloadDocxBtn'>Cover letter DOCX</button></div>";
+  card.addEventListener("click",function(e){
+    var t=e.target.closest("[data-dl]");if(!t)return;
+    var src=$(t.getAttribute("data-dl"));
+    var ready=t.getAttribute("data-dl").indexOf("cover")===0?($("coverOutput")&&$("coverOutput").classList.contains("on")):($("resumeOutput")&&$("resumeOutput").classList.contains("on"));
+    if(!ready){go(t.getAttribute("data-dl").indexOf("cover")===0?"cover":"tailor");return}
+    if(src)src.click();
+  });
+  if(wrap)wrap.insertBefore(card,wrap.firstChild);
+}
+
+/* progress + toast must stay visible on every page */
+["tailorProgress","toast"].forEach(function(id){var el=$(id);if(el)document.body.appendChild(el)});
+
+/* ---- page nav bar ---- */
+var nav=document.createElement("div");nav.className="rta-pagenav";nav.setAttribute("aria-label","Pages");
+var navWrap=document.createElement("div");navWrap.className="wrap";nav.appendChild(navWrap);
+var navBtns={};
+PAGES.forEach(function(p,i){
+  var b=document.createElement("button");b.type="button";b.dataset.page=p.id;
+  b.innerHTML="<span class='n'>"+(i+1)+"</span>"+p.label;
+  b.addEventListener("click",function(){go(p.id)});
+  navWrap.appendChild(b);navBtns[p.id]=b;
+});
+var header=q("header.nav");
+if(header&&header.parentNode)header.parentNode.insertBefore(nav,header.nextSibling);
+
+/* prev / next bar */
+var stepbar=document.createElement("div");stepbar.className="rta-stepbar";
+stepbar.innerHTML="<button class='btn btn-outline' type='button' id='rtaPrev'>← Back</button><button class='btn btn-primary' type='button' id='rtaNext'>Next →</button>";
+var footer=q("footer");
+if(footer&&footer.parentNode)footer.parentNode.insertBefore(stepbar,footer);
+$("rtaPrev").addEventListener("click",function(){var i=idx(current);if(i>0)go(PAGES[i-1].id)});
+$("rtaNext").addEventListener("click",function(){var i=idx(current);if(i<PAGES.length-1)go(PAGES[i+1].id)});
+function idx(id){for(var i=0;i<PAGES.length;i++)if(PAGES[i].id===id)return i;return 0}
+
+function refreshEmpty(){
+  var t=$("resumeOutput"),c=$("coverOutput");
+  tailorEmpty.style.display=(t&&t.classList.contains("on"))?"none":"";
+  coverEmpty.style.display=(c&&c.classList.contains("on"))?"none":"";
+  navBtns.tailor.classList.toggle("done",!!(t&&t.classList.contains("on")));
+  navBtns.cover.classList.toggle("done",!!(c&&c.classList.contains("on")));
+  var r=$("results");
+  navBtns.score.classList.toggle("done",!!(r&&r.classList.contains("on")));
+}
+
+function show(id){
+  current=id;
+  PAGES.forEach(function(p){
+    groups[p.id].forEach(function(el){el.classList.toggle("rta-hide",p.id!==id)});
+    navBtns[p.id].classList.toggle("active",p.id===id);
+  });
+  if(app)app.classList.toggle("rta-hide",!(id==="score"||id==="tailor"||id==="cover"));
+  /* section heading only on score page */
+  var head=app?app.querySelector(".sec-head"):null;
+  if(head)head.classList.toggle("rta-hide",id!=="score");
+  var i=idx(id);
+  $("rtaPrev").style.visibility=i===0?"hidden":"visible";
+  $("rtaPrev").textContent=i>0?"← "+PAGES[i-1].label:"← Back";
+  $("rtaNext").style.visibility=i===PAGES.length-1?"hidden":"visible";
+  $("rtaNext").textContent=i<PAGES.length-1?PAGES[i+1].label+" →":"Next →";
+  refreshEmpty();
+}
+function go(id){
+  if(!navBtns[id])id="home";
+  show(id);
+  try{history.replaceState(null,"","#/"+id)}catch(e){}
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+window.rtaGoPage=go;
+
+/* old anchor links -> pages */
+var anchorMap={"#top":"home","#how":"home","#app":"score","#pricing":"pricing","#buy":"pricing","#faq":"pricing","#terms":"pricing","#privacy":"pricing"};
+document.addEventListener("click",function(e){
+  var a=e.target.closest?e.target.closest('a[href^="#"]'):null;
+  if(!a)return;
+  var href=a.getAttribute("href");
+  if(anchorMap[href]){e.preventDefault();go(anchorMap[href])}
+});
+
+/* auto-advance on tailor / cover */
+function watchBtn(id,page){
+  var b=$(id);if(!b)return;
+  b.addEventListener("click",function(){
+    userFlow=page;
+    setTimeout(function(){
+      var key=$("geminiKey");
+      if(key&&key.value.trim())go(page);
+    },350);
+  });
+}
+watchBtn("tailorBtn","tailor");
+watchBtn("coverBtn","cover");
+var again=$("againBtn");if(again)again.addEventListener("click",function(){setTimeout(function(){go("score")},100)});
+
+/* when output appears during a user flow, jump to its page */
+function observe(id,page){
+  var el=$(id);if(!el||!window.MutationObserver)return;
+  new MutationObserver(function(){
+    refreshEmpty();
+    if(el.classList.contains("on")&&userFlow===page){userFlow=null;go(page)}
+  }).observe(el,{attributes:true,attributeFilter:["class"]});
+}
+observe("resumeOutput","tailor");observe("coverOutput","cover");observe("results","score");
+
+/* initial page from hash */
+var start="home",h=(location.hash||"").replace("#/","").replace("#","");
+if(navBtns[h])start=h;else if(anchorMap[location.hash])start=anchorMap[location.hash];
+show(start);
+})();
+</script>
 </body>
 </html>
