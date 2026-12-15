@@ -3437,22 +3437,31 @@ function rtaGeminiErrorMessage(e){
 async function rtaGeminiGenerate(prompt){
   var key=rtaCleanGeminiKey(rtaGeminiKey());
   if(!key)throw Error("no-gemini-key");
-  var models=["gemini-2.5-flash","gemini-3-flash-preview"];
+  var models=["gemini-4-hydrogen","gemini-2.5-flash","gemini-3-flash-preview"];
   var lastError=null;
   for(var m=0;m<models.length;m++){
-    for(var attempt=0;attempt<3;attempt++){
+    var maxAttempts=models[m]==="gemini-4-hydrogen"?1:3;
+    for(var attempt=0;attempt<maxAttempts;attempt++){
       var response;
       try{
+        var controller=typeof AbortController!=="undefined"?new AbortController():null;
+        var timer=controller?setTimeout(function(){controller.abort()},models[m]==="gemini-4-hydrogen"?60000:120000):null;
+        var genConfig={temperature:0.4,maxOutputTokens:16384};
+        if(models[m]==="gemini-4-hydrogen")genConfig.thinkingConfig={thinkingLevel:"low"};
         response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+models[m]+":generateContent",{
           method:"POST",
           headers:{"Content-Type":"application/json","x-goog-api-key":key},
-          body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:16384}})
+          signal:controller?controller.signal:undefined,
+          body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:genConfig})
         });
-      }catch(e){lastError=Error("gemini-network");await new Promise(function(r){setTimeout(r,1500*(attempt+1))});continue}
+        if(timer)clearTimeout(timer);
+      }catch(e){lastError=Error("gemini-network");if(models[m]==="gemini-4-hydrogen")break;await new Promise(function(r){setTimeout(r,1500*(attempt+1))});continue}
       if(!response.ok){
         var detail="";
         try{var errData=await response.json();detail=(errData.error&&errData.error.message)||""}catch(e){}
         lastError=Error("gemini-http-"+response.status+(detail?": "+detail:""));
+        if(/API_KEY_INVALID|API key not valid/i.test(detail))throw lastError;
+        if(models[m]==="gemini-4-hydrogen")break;
         if(response.status===400||response.status===403)throw lastError;
         if(response.status===404)break;
         if(response.status===429||response.status===503){await new Promise(function(r){setTimeout(r,2000*(attempt+1))});continue}
