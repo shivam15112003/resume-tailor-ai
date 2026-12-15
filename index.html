@@ -395,6 +395,8 @@ footer p{max-width:34rem}
 .ai-box p{color:var(--muted);font-size:.88rem;margin:0 0 12px}
 .ai-row{display:flex;gap:10px;flex-wrap:wrap}
 .ai-row input{flex:1;min-width:min(260px,100%);padding:12px 14px;border:1.5px solid var(--line);border-radius:12px;font-family:inherit;font-size:.95rem;background:var(--surface);color:var(--ink);box-sizing:border-box}
+.key-remember{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:.88rem;color:var(--muted);cursor:pointer}
+.key-remember input{flex:none;width:16px;height:16px;margin:0;accent-color:var(--accent)}
 .ai-status{font-weight:700;font-size:.9rem;margin-top:10px;min-height:1.2em}
 .ai-key-row{margin-bottom:10px}
 .ai-key-row input{border-style:dashed}
@@ -591,6 +593,8 @@ footer p{max-width:34rem}
           <div class="ai-row">
             <input type="password" id="geminiKey" placeholder="Paste your Gemini API key" autocomplete="off" spellcheck="false" aria-label="Gemini API key">
           </div>
+          <label class="key-remember"><input type="checkbox" id="geminiRemember" checked> Keep this key in this tab only — it is cleared when you close the tab</label>
+          <p class="hint" style="margin-top:6px">Your key is not saved with your resume data. If you untick the box, the key stays in memory and is gone when you reload the page.</p>
           <div class="key-steps">
             <h4>Don't have a key yet? Make one in about a minute:</h4>
             <ol>
@@ -2035,9 +2039,19 @@ async function st(file){
 }
 
 
-var RTA_STORE_KEY="resumeTailorAI.v2",rtaSaveTimer=null;
+var RTA_STORE_KEY="resumeTailorAI.v2",RTA_KEY_STORE="resumeTailorAI.geminiKey.session",rtaSaveTimer=null;
 function rtaStoreRead(){
   try{var s=window.localStorage.getItem(RTA_STORE_KEY);return s?JSON.parse(s):null}catch(e){return null}
+}
+function rtaKeySaved(){
+  try{return window.sessionStorage.getItem(RTA_KEY_STORE)||""}catch(e){return ""}
+}
+function rtaKeyWrite(key){
+  try{
+    var remember=a("geminiRemember")?!!a("geminiRemember").checked:true;
+    if(remember&&key)window.sessionStorage.setItem(RTA_KEY_STORE,key);
+    else window.sessionStorage.removeItem(RTA_KEY_STORE);
+  }catch(e){}
 }
 function saveState(){
   try{
@@ -2060,13 +2074,14 @@ function saveState(){
       afterPill:a("afterPill")?a("afterPill").textContent:"",
       cmp:a("cmpTBefore")?[a("cmpTBefore").textContent,a("cmpTAfter").textContent,a("cmpTDelta").textContent,a("cmpGBefore").textContent,a("cmpGAfter").textContent,a("cmpGDelta").textContent]:[],
       changed:a("changedList")?Array.prototype.map.call(a("changedList").children,function(el){return el.textContent}):[],
-      cover:rtaCover,geminiKey:a("geminiKey")?a("geminiKey").value:"",geminiEnable:a("geminiEnable")?!!a("geminiEnable").checked:false
+      cover:rtaCover,geminiRemember:a("geminiRemember")?!!a("geminiRemember").checked:true,geminiEnable:a("geminiEnable")?!!a("geminiEnable").checked:false
     };
     try{window.localStorage.setItem(RTA_STORE_KEY,JSON.stringify(state))}
     catch(e){
       state.tailored="";state.score=null;state.cover={text:"",before:null,after:null};
       try{window.localStorage.setItem(RTA_STORE_KEY,JSON.stringify(state))}catch(e2){}
     }
+    rtaKeyWrite(a("geminiKey")?a("geminiKey").value:"");
   }catch(e){}
 }
 function rtaSaveSoon(){clearTimeout(rtaSaveTimer);rtaSaveTimer=setTimeout(saveState,400)}
@@ -3901,6 +3916,7 @@ async function rtaAiChangeGemini(kind,instruction){
 
 function rtaClearSaved(){
   try{window.localStorage.removeItem(RTA_STORE_KEY)}catch(e){}
+  try{window.sessionStorage.removeItem(RTA_KEY_STORE)}catch(e){}
   ["resumeText","jdText","companyInput","roleInput","coverText","geminiKey","aiResumeKey","aiCoverKey"].forEach(function(id){
     if(a(id)){a(id).value="";a(id).dispatchEvent(new Event("input"))}
   });
@@ -3945,8 +3961,9 @@ function initRecovery(){
     if(a(id))a(id).addEventListener("input",rtaSaveSoon);
   });
   ["geminiKey","aiResumeKey","aiCoverKey"].forEach(function(id){
-    if(a(id))a(id).addEventListener("input",function(){rtaSyncGeminiKeys(a(id).value);rtaSaveSoon()});
+    if(a(id))a(id).addEventListener("input",function(){rtaSyncGeminiKeys(a(id).value);rtaKeyWrite(a(id).value);rtaSaveSoon()});
   });
+  if(a("geminiRemember"))a("geminiRemember").addEventListener("change",function(){rtaKeyWrite(rtaGeminiKey());saveState()});
   if(a("geminiEnable"))a("geminiEnable").addEventListener("change",saveState);
   window.addEventListener("beforeunload",saveState);
   if(a("clearSavedBtn"))a("clearSavedBtn").addEventListener("click",rtaClearSaved);
@@ -3959,7 +3976,15 @@ function initRecovery(){
     });
   });
   rtaWireEditor("resume");rtaWireEditor("cover");
-  var state=rtaStoreRead();
+  var state=rtaStoreRead(),legacyGeminiKey="";
+  if(state&&state.geminiKey){
+    legacyGeminiKey=String(state.geminiKey);
+    delete state.geminiKey;
+    try{window.localStorage.setItem(RTA_STORE_KEY,JSON.stringify(state))}catch(e){}
+  }
+  if(state&&state.geminiRemember===false&&a("geminiRemember"))a("geminiRemember").checked=false;
+  var savedGeminiKey=rtaKeySaved()||legacyGeminiKey;
+  if(savedGeminiKey){rtaSyncGeminiKeys(savedGeminiKey);rtaKeyWrite(savedGeminiKey)}
   if(!state){rtaDemoRestore();return}
   rtaRestoring=true;
   try{
@@ -3972,7 +3997,6 @@ function initRecovery(){
       if(a("coverText"))a("coverText").value=state.inputs.coverInput||"";
       ["resumeText","jdText"].forEach(function(id){a(id).dispatchEvent(new Event("input"))});
     }
-    if(state.geminiKey)rtaSyncGeminiKeys(state.geminiKey);
     if(state.cover&&state.cover.text){rtaCover=state.cover;rtaCover.text=rtaEnsureCoverHeader(rtaCover.text,a("resumeText").value);}
     if(state.tailoredScore)rtaTailoredScore=state.tailoredScore;
     var restoredWork=!!(state.inputs&&(state.inputs.resume||state.inputs.jd));
