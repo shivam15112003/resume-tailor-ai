@@ -234,8 +234,8 @@ textarea{min-height:230px;line-height:1.6}
 .changed{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
 .changed span{display:inline-flex;gap:6px;align-items:center;background:var(--surface2);border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:.82rem;font-weight:700}
 .changed svg{color:var(--accent)}
-.paper{background:#fff;color:#111;border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow-sm);padding:26px 34px 30px;white-space:pre-wrap;word-break:break-word;overflow-wrap:anywhere;font-family:"Times New Roman",Times,serif;font-size:15px;line-height:1.32;max-height:720px;overflow:auto}
-.paper .p-name{font-variant:small-caps;font-size:33px;line-height:1.15;text-align:center}
+.paper{background:#fff;color:#111;border:1px solid var(--line);border-radius:6px;box-shadow:var(--shadow-sm);padding:24px 34px 28px;word-break:normal;overflow-wrap:break-word;font-family:"Times New Roman",Times,serif;font-size:14.5px;line-height:1.3;max-height:820px;overflow:auto}
+.paper .p-name{font-variant:small-caps;font-size:30px;line-height:1.12;text-align:center}
 .output-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px;align-items:center}
 .progress{display:none;margin-top:22px;background:var(--dark);color:var(--on-dark);border-radius:16px;padding:20px 22px}
 .progress.on{display:block}
@@ -379,16 +379,16 @@ footer p{max-width:34rem}
 .pdf-status{font-weight:700;font-size:.88rem;color:var(--muted);flex:1;min-width:min(260px,100%)}
 .pdf-preview{display:none;width:100%;height:640px;border:1px solid var(--line);border-radius:14px;margin-top:12px;background:#fff}
 .paper .p-line{min-height:1em}
-.paper .p-contact{text-align:center;font-size:14px;color:#111;margin-top:3px}
-.paper .p-summary{margin-top:10px}
-.paper .p-row{display:flex;justify-content:space-between;gap:18px;align-items:baseline}
-.paper .p-row .p-right{text-align:right;flex:none}
+.paper .p-contact{text-align:center;font-size:13.5px;color:#111;margin-top:2px;overflow-wrap:break-word}.paper a{color:#111;text-decoration:underline;text-underline-offset:2px}
+.paper .p-summary{margin-top:9px;text-align:left}
+.paper .p-row{display:flex;justify-content:space-between;gap:18px;align-items:baseline}.paper .p-row>span:first-child{min-width:0}
+.paper .p-row .p-right{text-align:right;flex:none;white-space:nowrap;margin-left:auto}
 .paper .p-sub{font-style:italic}
 .paper .p-gap{height:7px}
-.paper .p-head{font-variant:small-caps;font-weight:700;color:#234567;border-bottom:1px solid #8699aa;margin:16px 0 6px;padding-bottom:2px;font-size:17px;line-height:1.2}
+.paper .p-head{font-variant:small-caps;font-weight:700;color:#234567;border-bottom:1px solid #8699aa;margin:13px 0 5px;padding-bottom:2px;font-size:16.5px;line-height:1.2}
 .paper .p-entry{font-weight:700}
-.paper .p-bullet{padding-left:36px;text-indent:-16px;margin:1px 0}
-.paper .p-skill{margin:2px 0;padding-left:15px}
+.paper .p-bullet{padding-left:30px;text-indent:-14px;margin:1px 0}
+.paper .p-skill{margin:2px 0;padding-left:14px}
 .paper .p-blank{height:8px;min-height:8px}
 .ai-box{background:var(--surface2);border:1.5px dashed var(--accent);border-radius:16px;padding:16px;margin-top:16px}
 .ai-box h4{margin:0 0 4px;font-size:1rem}
@@ -2175,7 +2175,25 @@ function rtaRenderPaper(paper,text,kind){
     div.appendChild(r);return div;
   }
   el("p-name",doc.name&&doc.name===doc.name.toUpperCase()?_titleCase(doc.name):(doc.name||""));
-  doc.contact.forEach(function(c){el("p-contact",c)});
+  doc.contact.forEach(function(c){
+    var div=el("p-contact");
+    String(c).split(/\s*\|\s*/).forEach(function(part,pi){
+      if(pi>0)div.appendChild(document.createTextNode(" | "));
+      var em=/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/.exec(part);
+      var url=/(https?:\/\/[^\s]+|(?:www\.)?(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}(?:\/[^\s|]*)?)/.exec(part);
+      var href=null,label=part.trim();
+      if(em&&label.length<=em[0].length+4){href="mailto:"+em[0];label=em[0]}
+      else if(url&&/linkedin|github|portfolio|\.io|\.com|\.dev|\.me|www\.|https?:/i.test(part)&&!/^\+?[\d\s().-]+$/.test(part)){
+        href=/^https?:\/\//i.test(url[0])?url[0]:"https://"+url[0];
+        label=url[0].replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/$/,"");
+      }
+      if(href){
+        var a=document.createElement("a");
+        a.href=href;a.textContent=label;a.target="_blank";a.rel="noopener noreferrer";
+        div.appendChild(a);
+      }else div.appendChild(document.createTextNode(part.trim()));
+    });
+  });
   if(kind==="cover"){
     doc.sections.forEach(function(sec){
       sec.lines.forEach(function(l){
@@ -2212,7 +2230,11 @@ function rtaRenderPaper(paper,text,kind){
         row("p-entry",block.title,block.date,true,false);
         if(block.company||block.gpa)row("p-sub",block.company,block.gpa,false,true);
       }else if(sec.key==="projects"){
-        el("p-entry",block.head);
+        var pdiv=el("p-entry");
+        var seg=String(block.head||"").split(/\s+\|\s+/);
+        var pb=document.createElement("b");pb.textContent=seg[0].trim();pdiv.appendChild(pb);
+        if(seg.length>=2)pdiv.appendChild(document.createTextNode(" | "+seg.slice(1).join(" | ").trim()));
+        if(!/[.!?]$/.test(String(block.head||"").trim()))pdiv.appendChild(document.createTextNode("."));
       }else{
         if(block.head)row("p-entry",block.title||block.head,block.date,true,false);
         if(block.company)row("p-sub",block.company,block.location,false,true);
@@ -2479,6 +2501,15 @@ function _blocks(sec){
     var parts=rtaSplitDate(b.head||"");
     b.date=parts.right;
     var left=parts.left;
+    if(!b.date&&typeof RTA_DATE_RANGE!=="undefined"){
+      var dm=String(b.head||"").match(RTA_DATE_RANGE);
+      if(dm){
+        b.date=dm[0];
+        left=String(b.head).replace(dm[0]," ").replace(/\s{2,}/g," ")
+          .replace(/\s+,/g,",").replace(/[,|\s]+$/,"").replace(/^[,|\s]+/,"").trim();
+      }
+    }
+    if(b.date)b.date=String(b.date).replace(/\s+/g," ").trim();
     var gpa="";
     var gm=/\b(?:c?gpa)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*\/\s*[0-9]+(?:\.[0-9]+)?|[0-9]+\.[0-9]+)/i.exec(left+" "+(b.sub||""));
     if(gm)gpa="GPA: "+gm[1].replace(/\s+/g,"");
@@ -2500,13 +2531,20 @@ function _blocks(sec){
         else if(sseg[0].trim()&&sseg[0].trim()!==b.company)b.company=b.company+" | "+sseg[0].trim();
         if(sseg.length>=2)b.location=sseg.slice(1).join(" | ").trim();
       }
+      if(!b.location){
+        var single=/^([A-Z][A-Za-z0-9&.-]{2,})\s+([A-Z][A-Za-z .]+,\s*[A-Za-z .]+)$/.exec(b.company||"");
+        if(single&&!/\b(university|institute|college|school|technologies|systems|labs?|solutions)\b/i.test(single[2])){
+          b.company=single[1].trim();b.location=single[2].trim();
+        }
+      }
       var lm=/^(.*?),\s*([A-Za-z .]+(?:,\s*[A-Za-z .]+)?)$/.exec(b.company||"");
       if(!b.location&&lm&&/^[A-Z]/.test(lm[2])&&lm[2].split(/\s+/).length<=4&&!/\b(inc|llc|ltd|corp|company|university|institute|school)\b/i.test(lm[2])){
         b.company=lm[1].trim();b.location=lm[2].trim();
       }
     }else if(sec.key==="education"){
-      b.title=left.replace(/\s*[-–—|,]\s*(?:c?gpa)\s*[:\-]?\s*[0-9.\/ ]+$/i,"").trim();
-      b.company=(b.sub||"").replace(/\s*[-–—|,]\s*(?:c?gpa)\s*[:\-]?\s*[0-9.\/ ]+$/i,"").trim();
+      var stripGpa=function(x){return String(x||"").replace(/\s*,?\s*\b(?:c?gpa)\s*[:\-]?\s*[0-9]+(?:\.[0-9]+)?(?:\s*\/\s*[0-9]+(?:\.[0-9]+)?)?/gi,"").replace(/\s{2,}/g," ").replace(/[,\s]+$/,"").trim()};
+      b.title=stripGpa(left);
+      b.company=stripGpa(b.sub||"");
       if(/^(?:c?gpa)\b/i.test(b.company))b.company="";
       if(!b.company){
         var em=/^(.*?)\s+[—–]\s+(.+)$/.exec(b.title);
@@ -2549,26 +2587,29 @@ function _header(doc){
   doc.contact.forEach(function(c){
     c.split(/\s*[|·•]\s*/).forEach(function(x){x=x.trim();if(x)parts.push(x)});
   });
-  var main=[],extra=[];
-  parts.forEach(function(x){
+  var rendered=parts.map(function(x){
     var em=/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/.exec(x);
-    var url=/(https?:\/\/[^\s]+|(?:www\.)?[A-Za-z0-9\-]+\.[A-Za-z]{2,}(?:\/[^\s]*)?)/.exec(x);
+    var url=/(https?:\/\/[^\s]+|(?:www\.)?(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}(?:\/[^\s|]*)?)/.exec(x);
     if(em&&x.length<=em[0].length+4){
-      main.push(_F.contact+"{mailto:"+em[0]+"}{"+_esc(em[0])+"}");
-    }else if(url&&/linkedin|github|portfolio|\.io|\.com|\.dev|\.me|www\.|https?:/i.test(x)&&!/^\+?[\d\s().-]+$/.test(x)){
+      return _F.contact+"{mailto:"+em[0]+"}{"+_esc(em[0])+"}";
+    }
+    if(url&&/linkedin|github|portfolio|\.io|\.com|\.dev|\.me|www\.|https?:/i.test(x)&&!/^\+?[\d\s().-]+$/.test(x)){
       var u=url[0],href=/^https?:\/\//i.test(u)?u:"https://"+u;
       var label=u.replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/$/,"");
-      main.push(_F.contact+"{"+href+"}{"+_esc(label)+"}");
-    }else if(/portfolio/i.test(x)){
-      extra.push(_esc(x));
-    }else{
-      extra.push(_esc(x));
+      return _F.contact+"{"+href+"}{"+_esc(label)+"}";
     }
+    return _esc(x);
   });
   var sep=_F.sep+" ";
   var name=doc.name||"Your Name";
   if(name===name.toUpperCase())name=_titleCase(name);
-  return _F.header+"{"+_esc(name)+"}{"+main.join(sep)+"}{"+(main.length&&extra.length?sep:"")+"}{"+extra.join(sep)+"}";
+  var totalLen=parts.join(" | ").length;
+  var first=rendered,second=[];
+  if(totalLen>108&&rendered.length>2){
+    var half=Math.ceil(rendered.length/2);
+    first=rendered.slice(0,half);second=rendered.slice(half);
+  }
+  return _F.header+"{"+_esc(name)+"}{"+first.join(sep)+"}{"+(second.length?sep:"")+"}{"+second.join(sep)+"}";
 }
 function _items(bullets,d){
   if(!bullets.length)return[];
@@ -2617,10 +2658,10 @@ function _src(text,kind,forceDensity){
       if(bi>0)out.push("",_F.addv,"");
       if(b.para){out.push(_rich(b.para));return}
       out.push(_F.tab);
-      out.push("  "+(b.title?_F.bf+"{"+_rich(b.title)+"}":"")+" & "+(b.date?_F.bf+"{"+_esc(b.date)+"}":"")+_F.br);
+      out.push("  "+(b.title?_F.bf+"{"+_rich(b.title)+"}":"")+" & "+(b.date?_F.bf+"{\\mbox{"+_esc(b.date)+"}}":"")+_F.br);
       if(b.company||b.location){
         var comp=b.company?_F.bf+"{"+_rich(b.company)+"}":"";
-        out.push("  "+_F.it+"{"+comp+"} & "+(b.location?_F.it+"{"+_esc(b.location)+"}":"")+_F.br);
+        out.push("  "+_F.it+"{"+comp+"} & "+(b.location?_F.it+"{\\mbox{"+_esc(b.location)+"}}":"")+_F.br);
       }
       out.push(_F.tabe);
       out=out.concat(_items(b.bullets,d));
@@ -2645,7 +2686,7 @@ function _src(text,kind,forceDensity){
   if(skills||cert){
     out.push("",_F.sec+"{Technical Skills}",_F.leftskip);
     if(skills)skills.lines.forEach(function(line){
-      var t=line.trim().replace(/^[-•*·]\s+/,"");if(!t)return;
+      var t=line.trim().replace(/^[-•*·]\s+/,"").replace(/\s+/g," ").replace(/\s*,\s*/g,", ");if(!t)return;
       var m=/^([^:]{2,42}):\s*(.+)$/.exec(t);
       if(m)out.push(_F.bf+"{"+_esc(m[1].trim()+":")+"} "+_rich(m[2].trim())+_F.br01);
       else out.push(_rich(t)+_F.br01);
@@ -2679,7 +2720,7 @@ function _src(text,kind,forceDensity){
     out.push("",_F.sec+"{Education}");
     _blocks(edu).forEach(function(b){
       if(b.para){out.push(_rich(b.para));return}
-      out.push(_F.edu+"{"+_rich(b.title||b.head)+"}{"+_esc(b.date||"")+"}{"+_rich(b.company||"")+"}{"+_esc(b.gpa||"")+"}","");
+      out.push(_F.edu+"{"+_rich(b.title||b.head)+"}{"+(b.date?"\\mbox{"+_esc(b.date)+"}":"")+"}{"+_rich(b.company||"")+"}{"+(b.gpa?"\\mbox{"+_esc(b.gpa)+"}":"")+"}","");
       out=out.concat(_items(b.bullets,d));
     });
   }
@@ -2783,10 +2824,31 @@ function _fallbackPdf(text,kind){
   var pageW=kind==="cover"?612:595.28,pageH=kind==="cover"?792:841.89;
   var ml=kind==="cover"?57.6:28.5,mr=kind==="cover"?57.6:29.5,mt=kind==="cover"?57.6:17,mb=kind==="cover"?57.6:29;
   var usableW=pageW-ml-mr,usableH=pageH-mt-mb;
+  function textW(t,size,bold){
+    var widths={a:444,b:500,c:444,d:500,e:444,f:333,g:500,h:500,i:278,j:278,k:500,l:278,m:778,n:500,o:500,p:500,q:500,r:333,s:389,t:278,u:500,v:500,w:722,x:500,y:500,z:444,
+      A:722,B:667,C:722,D:722,E:611,F:556,G:722,H:722,I:333,J:389,K:722,L:611,M:889,N:722,O:722,P:556,Q:722,R:667,S:556,T:611,U:722,V:722,W:944,X:722,Y:722,Z:611,
+      " ":250,".":250,",":250,":":278,";":278,"'":180,"-":333,"/":278,"(":333,")":333,"&":778,"@":1015,"%":833,"+":564,"=":564,"|":200,"•":350,"–":500,"—":1000};
+    var boldWidths={a:556,b:611,c:556,d:611,e:556,f:389,g:611,h:611,i:333,j:389,k:611,l:333,m:889,n:611,o:611,p:611,q:611,r:444,s:444,t:389,u:611,v:556,w:778,x:556,y:556,z:500,
+      A:722,B:722,C:722,D:722,E:667,F:611,G:778,H:722,I:389,J:500,K:778,L:667,M:944,N:722,O:778,P:611,Q:778,R:722,S:667,T:667,U:722,V:722,W:1000,X:722,Y:722,Z:667,"&":778};
+    var w=0,str=String(t||"");
+    for(var i=0;i<str.length;i++){
+      var c=str[i];
+      var f=bold&&boldWidths[c]!==undefined?boldWidths[c]:widths[c];
+      if(f===undefined)f=500;
+      w+=f/1000*size;
+    }
+    return w;
+  }
   function charW(size,bold){return size*(bold?0.50:0.46)}
   function wrap(t,size,bold,width){
-    var chars=Math.max(20,Math.floor(width/charW(size,bold)));
-    return qt(t,chars);
+    var words=String(t||"").split(/\s+/).filter(Boolean),lines=[],cur="";
+    words.forEach(function(word){
+      var cand=cur?cur+" "+word:word;
+      if(cur&&textW(cand,size,bold)>width){lines.push(cur);cur=word}
+      else cur=cand;
+    });
+    if(cur)lines.push(cur);
+    return lines.length?lines:[""];
   }
   function buildItems(d){
     var items=[];
@@ -2832,7 +2894,7 @@ function _fallbackPdf(text,kind){
       items.push({type:"heading",text:_secTitle(sec),size:11.5,bold:true,color:"0.137 0.271 0.404",gapBefore:sec.key==="experience"?6:12,gapAfter:4,rule:true});
       if(sec.key==="skills"||sec.key==="cert"){
         sec.lines.forEach(function(line){
-          var t=line.trim().replace(/^[-•*·]\s+/,"");if(!t)return;
+          var t=line.trim().replace(/^[-•*·]\s+/,"").replace(/\s+/g," ").replace(/\s*,\s*/g,", ");if(!t)return;
           if(sec.key==="cert")t="Certifications: "+t.replace(/^certifications?\s*:\s*/i,"");
           var m=/^([^:]{2,42}:\s*)/.exec(t);
           wrap(t,10,false,usableW-10).forEach(function(l,i){
@@ -2848,10 +2910,22 @@ function _fallbackPdf(text,kind){
           return;
         }
         if(sec.key==="experience"||sec.key==="education"||sec.key==="other"){
-          if(b.title||b.head)items.push({type:"entry",text:b.title||b.head,right:b.date||"",size:10,bold:true});
-          if(b.company||b.location||b.gpa)items.push({type:"entry",text:b.company||"",right:sec.key==="education"?(b.gpa||""):(b.location||""),size:10,italic:true,boldPrefix:""});
+          var right1=b.date||"",left1=b.title||b.head||"";
+          var maxLeft1=usableW-(right1?textW(right1,10,true)+18:0);
+          wrap(left1,10,true,maxLeft1).forEach(function(l,i){
+            items.push({type:"entry",text:l,right:i===0?right1:"",size:10,bold:true});
+          });
+          if(b.company||b.location||b.gpa){
+            var right2=sec.key==="education"?(b.gpa||""):(b.location||"");
+            var maxLeft2=usableW-(right2?textW(right2,10,false)+18:0);
+            wrap(b.company||"",10,false,maxLeft2).forEach(function(l,i){
+              items.push({type:"entry",text:l,right:i===0?right2:"",size:10,italic:true,boldPrefix:""});
+            });
+          }
         }else if(sec.key==="projects"){
-          wrap(b.head,10,true,usableW).forEach(function(l){items.push({type:"body",text:l,size:10,bold:true})});
+          var phead=String(b.head||"").trim();
+          if(phead&&!/[.!?]$/.test(phead))phead+=".";
+          wrap(phead,10,true,usableW).forEach(function(l){items.push({type:"body",text:l,size:10,bold:true})});
         }
         b.bullets.forEach(function(bullet){
           var bt=rtaTrimBullet(bullet,d.bulletMax);
@@ -2886,15 +2960,12 @@ function _fallbackPdf(text,kind){
     }
     chosen={d:d,items:items,stretch:1,height:h};
   }
-  var guard=0;
-  while(chosen.height>usableH&&guard++<100){
-    var bi=-1;
-    for(var i=chosen.items.length-1;i>=0;i--)if(chosen.items[i].type==="bullet"){bi=i;break}
-    if(bi<0)break;
-    chosen.items.splice(bi,1);
-    chosen.height=measure(chosen.items,chosen.d,1);
+  if(chosen.height>usableH){
+    // Tighten leading to fit one page; never delete bullets/content.
+    chosen.stretch=Math.max(0.8,usableH/chosen.height);
+    chosen.height=measure(chosen.items,chosen.d,chosen.stretch);
   }
-  var y=pageH-mt,content=[];
+  var y=pageH-mt,content=[],annots=[];
   function drawText(x,yy,text,size,bold,italic,color){
     var font=bold&&italic?"F4":bold?"F2":italic?"F3":"F1";
     content.push((color||"0 0 0")+" rg BT /"+font+" "+size+" Tf "+(Math.round(x*10)/10)+" "+(Math.round(yy*10)/10)+" Td ("+$t(text)+") Tj ET");
@@ -2907,20 +2978,34 @@ function _fallbackPdf(text,kind){
     y-=lh;
     var baseline=y+size*0.28;
     if(it.align==="center"){
-      var w=it.text.length*charW(size,it.bold);
-      drawText(Math.max(ml,(pageW-w)/2),baseline,it.text,size,it.bold,false,it.color);
+      var w=textW(it.text,size,it.bold);
+      var x0=Math.max(ml,(pageW-w)/2);
+      drawText(x0,baseline,it.text,size,it.bold,false,it.color);
+      if(it.type==="contact"){
+        var linkRe=/([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}|(?:https?:\/\/)?(?:www\.)?(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}(?:\/[^\s|]*)?)/g;
+        var lm;
+        while((lm=linkRe.exec(it.text))){
+          var token=lm[0].replace(/[.,;]$/,"");
+          if(!/@|linkedin|github|portfolio|\.io|\.com|\.dev|\.me|www\.|https?:/i.test(token))continue;
+          var href=token.indexOf("@")>=0?"mailto:"+token:(/^https?:\/\//i.test(token)?token:"https://"+token);
+          var lx=x0+textW(it.text.slice(0,lm.index),size,false);
+          var lw=textW(token,size,false);
+          content.push("0 0 0 RG 0.5 w "+(Math.round(lx*10)/10)+" "+(Math.round((baseline-2)*10)/10)+" m "+(Math.round((lx+lw)*10)/10)+" "+(Math.round((baseline-2)*10)/10)+" l S");
+          annots.push({href:href,rect:[lx,baseline-3,lx+lw,baseline+size]});
+        }
+      }
     }else if(it.type==="bullet"){
       if(it.marker)drawText(ml+9,baseline,"•",size,false,false);
       drawText(ml+(it.indent||24),baseline,it.text,size,false,false);
     }else if(it.type==="entry"){
       drawText(ml,baseline,it.text,size,it.bold,it.italic);
       if(it.right){
-        var rw=it.right.length*charW(size,it.bold);
+        var rw=textW(it.right,size,it.bold);
         drawText(pageW-mr-rw,baseline,it.right,size,it.bold,it.italic);
       }
     }else if(it.type==="skill"&&it.boldPrefix){
       drawText(ml+(it.indent||10),baseline,it.boldPrefix,size,true,false);
-      drawText(ml+(it.indent||10)+it.boldPrefix.length*charW(size,true),baseline,it.text.slice(it.boldPrefix.length),size,false,false);
+      drawText(ml+(it.indent||10)+textW(it.boldPrefix,size,true),baseline,it.text.slice(it.boldPrefix.length),size,false,false);
     }else{
       drawText(ml+(it.indent||0),baseline,it.text,size,it.bold,it.italic,it.color);
     }
@@ -2938,9 +3023,14 @@ function _fallbackPdf(text,kind){
   s[4]="<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>";
   s[5]="<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>";
   s[6]="<< /Type /Font /Subtype /Type1 /BaseFont /Times-BoldItalic /Encoding /WinAnsiEncoding >>";
-  s[7]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pageW+" "+pageH+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents 8 0 R >>";
+  var annotRefs=annots.map(function(a,i){return(9+i)+" 0 R"}).join(" ");
+  s[7]="<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+pageW+" "+pageH+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents 8 0 R"+(annots.length?" /Annots ["+annotRefs+"]":"")+" >>";
   var stream=content.join("\n");
   s[8]="<< /Length "+Ie(stream).length+" >>\nstream\n"+stream+"\nendstream";
+  annots.forEach(function(a,i){
+    var r=a.rect.map(function(v){return Math.round(v*10)/10}).join(" ");
+    s[9+i]="<< /Type /Annot /Subtype /Link /Rect ["+r+"] /Border [0 0 0] /A << /S /URI /URI ("+$t(a.href)+") >> >>";
+  });
   var u="%PDF-1.4\n%âãÏÓ\n",offsets=[0];
   for(var p=1;p<s.length;p++){offsets[p]=Ie(u).length;u+=p+" 0 obj\n"+s[p]+"\nendobj\n"}
   var xref=Ie(u).length;
@@ -3401,6 +3491,215 @@ function rtaWorkTitleUsesJdTitle(text,role){
   }
   return false;
 }
+
+/* --- Input-fidelity validation (2026-12-15) ---
+   The tailored output must preserve the INPUT resume exactly where facts
+   are concerned: every employer separate with its exact dates and actual
+   title, education/GPA verbatim (never
+   converted, never duplicated), a complete 2-sentence summary, and a
+   categorized skills section of 50-90 words. Violations are penalized
+   heavily in attempt selection and fed back as Gemini corrections. */
+function rtaNormText(x){return String(x||"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim()}
+function rtaSectionLines(text,kind){
+  var heads={experience:/^(work\s+|professional\s+|employment\s+)?(experience|history)\s*:?$/i,
+    projects:/^(academic\s+|personal\s+|selected\s+|key\s+)?projects?\s*:?$/i,
+    education:/^education\s*:?$/i,
+    skills:/^(technical\s+)?skills(\s+and\s+certifications?)?\s*:?$/i,
+    summary:/^(professional\s+)?(summary|profile|objective)\s*:?$/i};
+  var lines=String(text||"").split("\n"),out=[],on=false;
+  for(var i=0;i<lines.length;i++){
+    var t=lines[i].trim();
+    var isHead=Object.keys(heads).some(function(k){return heads[k].test(t)})||
+      (/^[A-Z][A-Z &/-]{3,}:?$/.test(t)&&!/\d{4}/.test(t));
+    if(isHead){on=!!(heads[kind]&&heads[kind].test(t));continue}
+    if(on)out.push(lines[i]);
+  }
+  return out;
+}
+var RTA_DATE_RANGE=/((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(?:19|20)\d{2}|(?:19|20)\d{2})\s*(?:--|–|—|-|\bto\b)\s*(Present|Current|Now|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+(?:19|20)\d{2}|(?:19|20)\d{2})/i;
+function rtaNormDateRange(m){
+  function norm(part){
+    part=String(part||"").trim();
+    if(/present|current|now/i.test(part))return"present";
+    var mm=part.match(/(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+((?:19|20)\d{2})/i);
+    if(mm)return mm[1].slice(0,3).toLowerCase()+" "+mm[2];
+    var yy=part.match(/((?:19|20)\d{2})/);return yy?yy[1]:"";
+  }
+  return norm(m[1])+" - "+norm(m[2]);
+}
+function rtaExtractRoles(text){
+  var lines=rtaSectionLines(text,"experience").map(function(l){return l.trim()});
+  var roles=[];
+  for(var i=0;i<lines.length;i++){
+    var t=lines[i];
+    if(!t||/^[-•*·–—]\s/.test(t))continue;
+    var m=t.match(RTA_DATE_RANGE);
+    if(!m)continue;
+    var title=t.slice(0,m.index).replace(/[\s,|–—-]+$/,"").trim();
+    if(title.length<3){
+      for(var b=i-1;b>=0;b--){
+        var prev=lines[b];
+        if(!prev)continue;
+        if(/^[-•*·]/.test(prev)||RTA_DATE_RANGE.test(prev))break;
+        title=prev;break;
+      }
+    }
+    var employer="";
+    var seg=title.split(/\s+[—–]\s+|\s+\|\s+/);
+    if(seg.length>=2&&seg[seg.length-1].split(/\s+/).length<=6){employer=seg.pop().trim();title=seg.join(" - ").trim()}
+    if(!employer){
+      for(var j=i+1;j<lines.length;j++){
+        var n=lines[j];
+        if(!n)continue;
+        if(/^[-•*·]/.test(n)||RTA_DATE_RANGE.test(n))break;
+        employer=n;break;
+      }
+    }
+    if(!employer&&i>0&&lines[i-1]&&!/^[-•*·]/.test(lines[i-1]))employer=lines[i-1];
+    var location="";
+    var empParts=String(employer||"").split(/\s*\|\s*/);
+    if(empParts.length>=2){employer=empParts[0];location=empParts.slice(1).join(" | ")}
+    if(!location){
+      var seenEmployer=false;
+      for(var k=i+1;k<lines.length;k++){
+        var ln=lines[k];
+        if(!ln)continue;
+        if(/^[-•*·–—]\s/.test(ln)||RTA_DATE_RANGE.test(ln))break;
+        if(!seenEmployer){seenEmployer=true;continue}
+        if(ln.length<=40&&ln.split(/\s+/).length<=5)location=ln;
+        break;
+      }
+    }
+    roles.push({title:title,employer:employer,location:location,dates:rtaNormDateRange(m),dateText:m[0]});
+  }
+  return roles;
+}
+function rtaEmployerProbe(employer){
+  var e=String(employer||"").split("|")[0].trim();
+  var uni=e.match(/^(.+?\b(?:University|Institute|College|School))\b/i);
+  if(uni)return uni[1].trim();
+  if(e.indexOf(",")>=0)return e.split(",")[0].trim();
+  var words=e.split(/\s+/);
+  if(words.length>2&&/^[A-Z]/.test(words[0]))return words[0];
+  return e.replace(/\s*\([^)]*\)\s*$/,"").trim();
+}
+function rtaGpaTokens(text){
+  var edu=rtaSectionLines(text,"education").join("\n");
+  var src=edu||String(text||"");
+  var out=[],m,re=/\b(?:c?gpa)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*\/\s*[0-9]+(?:\.[0-9]+)?|[0-9]+\.[0-9]+)/gi;
+  while((m=re.exec(src)))out.push(m[1].replace(/\s+/g,""));
+  return out;
+}
+function rtaEducationLines(text){
+  var lines=rtaSectionLines(text,"education").map(function(l){return l.trim()}).filter(Boolean);
+  var groups=[],cur=null;
+  var degreeRe=/\b(bachelor|master|doctor|ph\.?d|b\.?tech|m\.?tech|b\.?s\.?|m\.?s\.?|associate|diploma|degree)\b/i;
+  lines.forEach(function(t){
+    if(/relevant coursework/i.test(t)){if(cur)cur.skip=true;return}
+    if(cur&&cur.skip&&!/^(bachelor|master|doctor)/i.test(t))return;
+    if(degreeRe.test(t)&&!/university|college|institute|school/i.test(t.replace(/master|bachelor/gi,""))){
+      cur={degree:t,date:"",school:"",gpa:"",skip:false};groups.push(cur);
+      var dm=t.match(RTA_DATE_RANGE);
+      if(dm){cur.date=dm[0];cur.degree=t.slice(0,dm.index).replace(/[\s,|–—-]+$/,"").trim()}
+      var gm=t.match(/\b(?:c?gpa)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*\/\s*[0-9]+(?:\.[0-9]+)?|[0-9]+\.[0-9]+)/i);
+      if(gm)cur.gpa=gm[1].replace(/\s+/g,"");
+      return;
+    }
+    if(!cur){cur={degree:"",date:"",school:"",gpa:"",skip:false};groups.push(cur)}
+    var dateOnly=t.match(RTA_DATE_RANGE);
+    var gpaOnly=t.match(/^\s*(?:c?gpa)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*\/\s*[0-9]+(?:\.[0-9]+)?|[0-9]+\.[0-9]+)\s*$/i);
+    if(gpaOnly){cur.gpa=gpaOnly[1].replace(/\s+/g,"");return}
+    if(dateOnly&&t.replace(dateOnly[0],"").trim().length<3){cur.date=dateOnly[0];return}
+    var gm2=t.match(/\b(?:c?gpa)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?\s*\/\s*[0-9]+(?:\.[0-9]+)?|[0-9]+\.[0-9]+)/i);
+    if(gm2&&!cur.gpa)cur.gpa=gm2[1].replace(/\s+/g,"");
+    var school=t.replace(/\s*,?\s*\b(?:c?gpa)\s*[:\-]?\s*[0-9]+(?:\.[0-9]+)?(?:\s*\/\s*[0-9]+(?:\.[0-9]+)?)?/gi,"").replace(/[,\s]+$/,"").trim();
+    if(school&&!cur.school)cur.school=school;
+    else if(school&&cur.school&&school!==cur.school)cur.school=cur.school+", "+school;
+  });
+  var out=[];
+  groups.forEach(function(g){
+    if(!g.degree&&!g.school)return;
+    if(g.degree)out.push(g.degree+(g.date?", "+g.date:""));
+    if(g.school)out.push(g.school+(g.gpa?", GPA: "+g.gpa:""));
+    else if(g.gpa)out.push("GPA: "+g.gpa);
+  });
+  return out;
+}
+function rtaTitleMatches(candidate,originalTitles){
+  var cand=rtaNormText(candidate).split(" ").filter(function(w){return w.length>2});
+  if(!cand.length)return true;
+  return originalTitles.some(function(orig){
+    var words=rtaNormText(orig).split(" ").filter(function(w){return w.length>2});
+    if(!words.length)return false;
+    var hit=words.filter(function(w){return cand.indexOf(w)>=0}).length;
+    return hit/Math.max(words.length,1)>=0.6||hit>=Math.min(3,words.length);
+  });
+}
+var RTA_DANGLING=/\b(customized|customised|trained|training|using|used|with|for|to|of|in|on|at|by|across|through|into|from|and|or|the|a|an|various|several|including|based|related|focused|skilled|experienced|proficient|responsible|working|building|developing|supporting|improving|delivering|ensuring|handling|managing|leading)$/i;
+function rtaSummaryText(text){
+  var lines=rtaSectionLines(text,"summary").map(function(l){return l.trim()}).filter(Boolean);
+  if(lines.length)return lines.join(" ").replace(/\s+/g," ").trim();
+  var m=String(text||"").match(/PROFESSIONAL SUMMARY\n([^\n]+)/i);
+  return m?m[1].trim():"";
+}
+function rtaSummaryIssues(summary){
+  var issues=[],sum=String(summary||"").replace(/\s+/g," ").trim();
+  if(!sum)return["summary is missing"];
+  if(sum.length<200||sum.length>218)issues.push("summary is "+sum.length+" characters, must be 200-218");
+  var protectedSum=sum.replace(/(\d)\.(\d)/g,"$1<DOT>$2");
+  var sentences=protectedSum.split(/[.!?]+/).map(function(x){return x.trim()}).filter(Boolean);
+  if(sentences.length!==2)issues.push("summary must be exactly 2 complete sentences, found "+sentences.length);
+  if(!/[.!?]$/.test(sum))issues.push("summary does not end with a period");
+  sentences.forEach(function(sent,idx){
+    var clean=sent.replace(/<DOT>/g,".");
+    if(clean.length<40)issues.push("summary sentence "+(idx+1)+" is too short to be complete: \""+clean+"\"");
+    if(RTA_DANGLING.test(clean))issues.push("summary sentence "+(idx+1)+" ends mid-phrase: \"..."+clean.slice(-40)+"\"");
+  });
+  return issues;
+}
+function rtaSkillsWordCount(text){
+  var lines=rtaSectionLines(text,"skills");
+  return lines.join(" ").replace(/[-•*·]/g," ").split(/\s+/).filter(Boolean).length;
+}
+function rtaFidelityIssues(output,original){
+  var out=String(output||""),orig=String(original||"");
+  var issues={missingEmployers:[],badDates:[],badTitles:[],
+    gpa:[],summary:[],skillsWords:0,penalty:0};
+  var origRoles=rtaExtractRoles(orig),outRoles=rtaExtractRoles(out);
+  var outLower=out.toLowerCase();
+  origRoles.forEach(function(role){
+    var probe=rtaEmployerProbe(role.employer);
+    if(probe&&outLower.indexOf(probe.toLowerCase())<0)
+      issues.missingEmployers.push(probe+" ("+role.dateText+")");
+    if(!outRoles.some(function(r){return r.dates===role.dates}))
+      issues.badDates.push((probe||role.title)+": exact dates \""+role.dateText+"\" missing or merged/changed");
+    if(role.title&&!outRoles.some(function(r){return rtaTitleMatches(r.title,[role.title])}))
+      issues.badTitles.push("actual title \""+role.title+"\" ("+(probe||"")+") missing or replaced");
+  });
+  var origGpa=rtaGpaTokens(orig),outGpa=rtaGpaTokens(out);
+  if(origGpa.join("|")!==outGpa.join("|"))
+    issues.gpa.push("GPA must appear exactly once per degree, verbatim from the input ("+
+      (origGpa.join(", ")||"none")+") with no conversion or duplication; output has ("+
+      (outGpa.join(", ")||"none")+")");
+  issues.summary=rtaSummaryIssues(rtaSummaryText(out));
+  issues.skillsWords=rtaSkillsWordCount(out);
+  issues.penalty=issues.missingEmployers.length*30+issues.badDates.length*30+
+    issues.badTitles.length*20+issues.gpa.length*30+
+    issues.summary.length*15+(issues.skillsWords<50||issues.skillsWords>90?15:0);
+  issues.clean=issues.penalty===0;
+  return issues;
+}
+function rtaPreserveBlock(original){
+  var roles=rtaExtractRoles(original),
+      edu=rtaEducationLines(original),gpa=rtaGpaTokens(original);
+  var parts=[];
+  if(roles.length)parts.push("EMPLOYERS — keep EVERY one separate, exact employer name, exact actual title, exact dates and location, only its own bullets; never merge, drop, retitle or redate:\n"+
+    roles.map(function(r){return"- "+r.title+" | "+r.employer+(r.location?" | "+r.location:"")+" | "+r.dateText}).join("\n"));
+  if(edu.length)parts.push("EDUCATION — reproduce these lines verbatim, GPA exactly as written ("+
+    gpa.join(", ")+"), each GPA once only, never converted (do not turn 9.8/10 into a /4 value or vice versa):\n"+edu.join("\n"));
+  return parts.length?"\n\nPRESERVE EXACTLY FROM THE INPUT RESUME:\n"+parts.join("\n"):"";
+}
+
 async function rtaTailorWithFallback(t,i,score,role,company){
   if(!rtaGeminiKey()){
     rtaPromptGeminiKey(null);
@@ -3412,7 +3711,7 @@ async function rtaTailorWithFallback(t,i,score,role,company){
   if(role&&allJdKeywords.indexOf(role)<0)allJdKeywords=[role].concat(allJdKeywords);
   var atsKeywordsStr=allJdKeywords.join(", ")||"Read both source blocks for relevant matches.";
   var allowedNumbers=[];var seenNum={};
-  (String(t).split("\n").slice(2).join("\n").match(/\d+(?:\.\d+)?%?/g)||[]).forEach(function(n){
+  (String(t).split("\n").filter(function(l){return !/@|linkedin|github|portfolio|https?:|www\./i.test(l)}).join("\n").match(/\d+(?:\.\d+)?%?/g)||[]).forEach(function(n){
     var v=parseFloat(n);
     if(v>=1900&&v<=2100)return;
     if(!seenNum[n]){seenNum[n]=1;allowedNumbers.push(n)}
@@ -3425,29 +3724,38 @@ async function rtaTailorWithFallback(t,i,score,role,company){
       "1. Identify the core responsibilities, required qualifications, and tools from the full JD. Give those priority over nice-to-haves, company background and generic soft skills.\n"+
       "2. Map each priority to the candidate sources for employers, dates, projects, and metrics. Use the JD's terminology across the resume. Keep every employer separate with its exact employer name and exact dates; never merge roles, never move bullets between employers, never drop a role, and do not invent employers, dates, degrees, GPA, work history, or promotions. The candidate confirms having the skills/tools the job asks for even if the resume omitted them for space.\n"+
       "3. ALL JD KEYWORDS — include every term in this list at least once somewhere in the resume (summary, skills, experience bullets or tech stacks, project tools or bullets): "+atsKeywordsStr+". Use the exact wording. Distribute the terms naturally: tools and technologies in skills or tech stacks, responsibility and domain phrases in the summary or bullets. Do not leave any listed term out.\n"+
-      "4. WORK TITLES: NEVER use the exact JD job title as the job title of any work-experience role, for any employer (including ASU, RSRTechno and HCLTech when present). The exact JD job title belongs in the summary ONLY. Each work-experience title must be the candidate's actual title from the resume, or a JD-aligned specialty title in clearly different wording that reflects that employer's real work (for example a robotics specialty title, never a copy of the JD title), and titles should differ between employers where their work differed. Work experience in reverse chronological order, most relevant accomplishment first per role, fresh bullets from each employer's own source evidence framed to JD relevance. If evidence is thin, make the bullet shorter rather than adding unsupported work. Keep the Projects section if the resume has one, best JD-matching projects first, bullets only from documented project evidence.\n"+
-      "5. Skills: include the JD tools, technologies, and skill terms from the ALL JD KEYWORDS list in order of JD relevance, exact names, categorized lines, under 90 words, tools only — no soft/domain/junk terms in Technical Skills. The skills section cannot hold everything, so also place JD terms in the summary, bullets, and tech stacks. Never add eligibility boilerplate (citizenship, clearance, degree level, years of experience, sponsorship).\n"+
+      "4. WORK TITLES: NEVER use the exact JD job title as the job title of any work-experience role, for any employer. The exact JD job title belongs in the summary ONLY. Each work-experience title must be the candidate's ACTUAL title from the input resume, verbatim — never invent, upgrade or substitute a title (an input title such as AI Agent Engineer stays exactly that). Work experience in reverse chronological order, most relevant accomplishment first per role, fresh bullets from each employer's own source evidence framed to JD relevance. If evidence is thin, make the bullet shorter rather than adding unsupported work. Keep the Projects section if the resume has one, best JD-matching projects first, bullets only from documented project evidence.\n"+
+      "5. Skills: include the JD tools, technologies, and skill terms from the ALL JD KEYWORDS list in order of JD relevance, exact names, categorized lines, 50-90 words total (count them; a thin skills section under 50 words fails), tools only — no soft/domain/junk terms in Technical Skills. The skills section cannot hold everything, so also place JD terms in the summary, bullets, and tech stacks. Never add eligibility boilerplate (citizenship, clearance, degree level, years of experience, sponsorship).\n"+
       "6. Lead bullets with concrete past-tense strong action verbs (Engineered, Architected, Automated, Optimized, Delivered, Led, Integrated, Validated, Reduced, Accelerated, Streamlined, Partnered, Presented, Authored, Deployed, Spearheaded), ideally 18-24 words, at most 180 characters, one complete sentence ending with a period, never ending mid-phrase. Never start with Operated, Analyzed, Added, Used, Worked, Helped, Researched, Documented, Explained, With, or Responsible for. Every bullet must contain a number: a result figure, or a supported scope count (records, readings, devices, sources, inputs, checks, reports, named tools/platforms/stages, duration computed from role dates, percentage change computed from a before/after pair). Put supported scale early and the result last. Never invent an unrelated figure. Vary lead verbs; never repeat any 4-word phrase, metric phrase, or lead verb anywhere across summary, work bullets, and project bullets. Describe who benefited or collaborated when known; show teamwork in several lines (with engineers/mentors/stakeholders, during code reviews, incorporating team feedback) and growth in the current role (expanded scope over time). Show leadership and communication with real evidence in at least 3 bullets.\n"+
-      "7. SUMMARY: exactly 2 printed lines — 200 to 218 characters total, 2 sentences of about 100 characters each, one paragraph, no line breaks. Start with the exact JD job title as the opening words (no label) — the summary is the ONLY place the exact JD job title may appear; never repeat it as a work-experience title, weave in JD domain/responsibility keywords, and include two supported metrics phrased differently from the bullets (strongest percent/scale results, never weak counts). No company names, GPA, locations, or banned buzzwords in the summary.\n"+
+      "7. SUMMARY: exactly 2 printed lines — 200 to 218 characters total, exactly 2 COMPLETE sentences of about 100 characters each, one paragraph, no line breaks. Each sentence must be grammatically complete and end with a period; never end a sentence mid-phrase or on a dangling adjective/verb (never write fragments like \"and trained customized.\"). Count the characters before returning; if over 218, shorten whole clauses, never truncate a sentence. Start with the exact JD job title as the opening words (no label) — the summary is the ONLY place the exact JD job title may appear; never repeat it as a work-experience title, weave in JD domain/responsibility keywords, and include two supported metrics phrased differently from the bullets (strongest percent/scale results, never weak counts). No company names, GPA, locations, or banned buzzwords in the summary.\n"+
       "8. Write 520-580 words total to fill one page. Preserve contact details and education facts from the source. Consistent US spelling, proofread every word, exact technical forms as the JD writes them (ROS2 vs ROS 2, acronyms, singular/plural count separately, spaced forms of hyphenated JD terms). No personal pronouns (I, we, my, our, you, your, us), no buzzwords/filler (passionate, robust, reliable, dynamic, innovative, several, various, skilled in, leveraging, comprehensive), write % never percent after a number, end every bullet with a period.\n"+
       "9. JOB FIT: decide the relevance ranking yourself. Lead with the strongest JD-matching evidence, phrase bullets in the JD's own work language so each role reads as the target role's work, compress low-relevance lines, and make every bullet answer a JD requirement. Use documented evidence only; relevance judgment drives ordering and wording rather than appending keywords.\n"+
       "10. SCORE LESSONS: TARGETED — exact JD title in summary first sentence only, never as any work-experience job title; every ALL JD KEYWORDS term at least once in exact wording (mandatory; code verifies and force-adds missed terms); keep multi-word keywords together; tools in skills/tech stacks, responsibility phrases in summary/bullets, skills ordered by JD relevance. GENERAL — job fit is the biggest lever; summary two supported numbers in distinct phrasing; every bullet a supported number/scope; vary lead verbs, never repeat a metric/digit phrase/4-word phrase; remove buzzwords/filler; past-tense verbs, scale early, result last, consistent punctuation; skills under 90 words, no soft/junk terms; teamwork in several lines and growth in current role; never invent tools, duties, metrics, projects, employers, dates, or degrees. Reject unsupported added metrics/duties even if they would raise the score; scope counts are valid quantification; label simulations as simulations; avoid em-dash-joined words parsers merge into spelling errors.\n"+
       "ALLOWED NUMBERS — the only digits allowed in bullets are these numbers from the resume: "+allowedNumbers.join(", ")+", plus counts 1, 2, 3, 4 of named items listed in the same bullet. Any other digit is invented and forbidden. Include one bullet starting with Led or Owned showing leadership from real evidence.\n"+
-      "11. Before returning, check every ALL JD KEYWORDS term appears at least once; if missing, add it in the most natural place. Check the exact JD job title appears in the summary only and is not the title of any work-experience role, summary is 200-218 characters, every bullet has a number and a unique strong lead verb, and no phrase repeats.\n\n"+
+      "11. Before returning, verify against the PRESERVE EXACTLY block: every employer separate with exact name, actual title and exact dates; education/GPA verbatim once each; summary 200-218 characters in 2 complete sentences; skills 50-90 words; every bullet a complete sentence. Then check every ALL JD KEYWORDS term appears at least once; if missing, add it in the most natural place. Check the exact JD job title appears in the summary only and is not the title of any work-experience role, summary is 200-218 characters, every bullet has a number and a unique strong lead verb, and no phrase repeats.\n\n"+
       "JOB TITLE: "+(role||"")+"\nCOMPANY: "+(company||"")+
+      rtaPreserveBlock(t)+
       "\n\nJOB DESCRIPTION:\n<<<JOB_START>>>\n"+i.slice(0,12000)+"\n<<<JOB_END>>>\n\nRESUME:\n<<<RESUME_START>>>\n"+t.slice(0,12000)+"\n<<<RESUME_END>>>";
 
   try{
-    var text="",missing=[],summaryChars=0,titleMissing=false,workTitleUsesJd=false,issues=null,bestText="",bestIssueScore=1e9;
+    var text="",missing=[],summaryChars=0,titleMissing=false,workTitleUsesJd=false,issues=null,fidelity=null,bestText="",bestIssueScore=1e9;
     for(var attempt=0;attempt<4;attempt++){
       var corrections=[];
       if(missing.length)corrections.push("your previous draft merged or dropped these employers: "+missing.join(", ")+". Keep each as a separate role with its exact dates and only its own bullets");
-      if(summaryChars&&(summaryChars<190||summaryChars>218))corrections.push("your previous summary was "+summaryChars+" characters. Rewrite it to exactly 2 printed lines: 200-218 characters, 2 sentences, exact job title first, with two supported metrics from the resume in sentence 2");
+      if(fidelity){
+        if(fidelity.missingEmployers.length)corrections.push("your previous draft dropped or merged employers from the input: "+fidelity.missingEmployers.join(", ")+". Restore EVERY input employer as a separate role with its exact name, actual title and exact dates; never merge roles or move bullets between employers");
+        if(fidelity.badDates.length)corrections.push("employer dates were changed or merged: "+fidelity.badDates.join("; ")+". Use the exact input date range for each role");
+        if(fidelity.badTitles.length)corrections.push("work titles were invented or replaced: "+fidelity.badTitles.join("; ")+". Use each role's actual input title verbatim");
+        if(fidelity.gpa.length)corrections.push(fidelity.gpa.join("; "));
+        if(fidelity.summary.length)corrections.push("summary failed: "+fidelity.summary.join("; ")+". Rewrite it as exactly 2 complete sentences, 200-218 characters total, exact job title first, two supported metrics in sentence 2, no sentence ending mid-phrase");
+        if(fidelity.skillsWords<50||fidelity.skillsWords>90)corrections.push("Technical Skills was "+fidelity.skillsWords+" words. Make it categorized lines totalling 50-90 words with every JD keyword force-added in exact form");
+      }
       if(titleMissing)corrections.push("your previous summary did not contain the exact job title \""+role+"\". Start sentence 1 with that exact title");
       if(workTitleUsesJd)corrections.push("your previous draft used the exact JD job title \""+role+"\" as a work-experience job title. That exact title belongs in the summary only. Retitle every work-experience role with the candidate's actual title from the resume, or a JD-aligned specialty title in clearly different wording for that employer's real work; never copy the JD title into Work Experience for any employer");
       if(issues&&issues.missing.length)corrections.push("your previous draft missed these exact job keywords: "+issues.missing.map(function(k){return k.term}).join(", ")+". Add every one to TECHNICAL SKILLS in exact form and weave the responsibility phrases into bullets where evidence is adjacent");
       if(issues&&issues.noNumber.length)corrections.push(issues.noNumber.length+" bullets had no number ("+issues.noNumber.map(function(b){return b.trim().slice(0,60)}).join(" | ")+"). Put a number in every bullet, derived from resume metrics, counts of named tools/platforms/stages, or role-date duration");
       if(issues&&issues.weak.length)corrections.push(issues.weak.length+" bullets did not start with a strong unique action verb. Start every bullet with Engineered/Architected/Automated/Optimized/Delivered/Led/Integrated/Validated/Partnered/Presented/Authored/Deployed");
+      if(issues&&issues.incomplete&&issues.incomplete.length)corrections.push(issues.incomplete.length+" bullets were incomplete sentences ending mid-phrase ("+issues.incomplete.map(function(b){return b.trim().slice(-50)}).join(" | ")+"). Rewrite every bullet as one complete sentence ending with a period, never ending on a dangling adjective or preposition");
       if(issues&&issues.soft<3)corrections.push("teamwork, leadership and communication evidence was weak. In at least 3 bullets show partnering with teams, presenting to stakeholders, authoring documentation, or leading/owning a workstream, using real resume evidence");
       if(issues&&issues.invented&&issues.invented.length)corrections.push("your previous draft invented numbers not in the resume: "+issues.invented.join(", ")+". Remove them. Every number must appear in the original resume, or be a count of 1-4 named tools/platforms/stages explicitly listed in that same bullet. Never invent counts of sensors, people, months, datasets, calls, or stages");
       var prompt=basePrompt+(corrections.length?"\n\nCORRECTION: "+corrections.join(". ")+".":"");
@@ -3460,9 +3768,10 @@ async function rtaTailorWithFallback(t,i,score,role,company){
       titleMissing=!!(role&&sumMatch&&sumMatch[1].toLowerCase().indexOf(String(role).toLowerCase())<0);
       workTitleUsesJd=rtaWorkTitleUsesJdTitle(text,role);
       issues=rtaBulletIssues(text,i,t);
-      var issueScore=missing.length*10+(titleMissing?5:0)+(workTitleUsesJd?8:0)+(summaryChars<190||summaryChars>218?4:0)+issues.missing.length*3+issues.noNumber.length*2+issues.weak.length+(issues.invented?issues.invented.length*3:0)+Math.max(0,3-issues.soft)*2;
+      fidelity=rtaFidelityIssues(text,t);
+      var issueScore=(fidelity?fidelity.penalty:0)+missing.length*10+(titleMissing?5:0)+(workTitleUsesJd?8:0)+issues.missing.length*3+issues.noNumber.length*2+issues.weak.length+(issues.incomplete?issues.incomplete.length*6:0)+(issues.invented?issues.invented.length*3:0)+Math.max(0,3-issues.soft)*2;
       if(issueScore<bestIssueScore){bestIssueScore=issueScore;bestText=text}
-      if(!missing.length&&summaryChars>=190&&summaryChars<=218&&!titleMissing&&!workTitleUsesJd&&!issues.missing.length&&!issues.noNumber.length&&!issues.weak.length&&issues.soft>=3&&!(issues.invented&&issues.invented.length))break;
+      if(fidelity&&fidelity.clean&&!missing.length&&summaryChars>=200&&summaryChars<=218&&!titleMissing&&!workTitleUsesJd&&!issues.missing.length&&!issues.noNumber.length&&!issues.weak.length&&!(issues.incomplete&&issues.incomplete.length)&&issues.soft>=3&&!(issues.invented&&issues.invented.length))break;
     }
     text=bestText||text;
     var scored=safeScore(text,i,role);
@@ -3481,13 +3790,14 @@ async function rtaAiChangeGemini(kind,instruction){
   try{
     var text=await rtaGeminiGenerate(
       "Apply this change to the "+(kind==="cover"?"cover letter":"resume")+" below: \""+instruction+"\". "+
-      "Keep every fact truthful; do not invent employers, dates, degrees or work history. Job-description skills/tools may be added to Technical Skills in exact form (candidate confirms having them). Keep every employer separate with its exact dates, never merge roles, and keep the Projects section. Never use the exact JD job title as the job title of any work-experience role for any employer; the exact JD title belongs in the summary only, and work-experience titles stay the actual title or a JD-aligned specialty title in clearly different wording. The summary must stay exactly 2 printed lines (200-218 characters, 2 sentences). "+
+      "Keep every fact truthful; do not invent employers, dates, degrees or work history; keep every employer separate with its exact name, actual title and exact dates, education/GPA verbatim once each, summary exactly 2 complete sentences (200-218 characters, never ending mid-phrase), Technical Skills categorized at 50-90 words, and every bullet a complete sentence. Job-description skills/tools may be added to Technical Skills in exact form (candidate confirms having them). Keep every employer separate with its exact dates, never merge roles, and keep the Projects section. Never use the exact JD job title as the job title of any work-experience role for any employer; the exact JD title belongs in the summary only, and work-experience titles stay the actual title or a JD-aligned specialty title in clearly different wording. The summary must stay exactly 2 printed lines (200-218 characters, 2 sentences). "+
       (kind==="cover"
         ? "Keep it to three short paragraphs, 250-400 words, addressed to the company and role where given. "
         : "Keep it 500-560 words to fit one page, same sections in the same order, bullet points starting with •. Every bullet stays one sentence of 18-24 words and at most 175 characters (two printed lines maximum, never a paragraph), with a number in every bullet. No filler words (several, various, numerous, and more, etc.), no pronouns (I, me, my, we, our, they, them, their), consistent US spelling, and a clear growth signal in every role. ")+
       "Return only the full updated "+(kind==="cover"?"cover letter":"resume")+" text — no explanation, no markdown fences.\n\n"+
       "JOB TITLE: "+(role||"")+"\nCOMPANY: "+company+"\n\nJOB DESCRIPTION:\n"+jd.slice(0,8000)+"\n\nCURRENT TEXT:\n"+current.slice(0,12000));
     if(text.length<(kind==="cover"?120:250))throw Error("gemini-too-short");
+    if(kind!=="cover")text=rtaGeneralFix(text,a("resumeText").value.trim(),jd,null,role,company);
     var scoreNote=rtaApplyChangedText(kind,text);
     status.textContent="Done — Gemini applied your change. "+scoreNote;
     saveState();
@@ -3685,6 +3995,7 @@ var RTA_JD_EXTRA=[
 ["Robotics & Hardware","Robotic Manipulators","End Effectors","Sensors","Motors","Grasping","Manipulation","Kinematics","Controls","Actuators","Controllers","Industrial Automation","Programmable Logic Controllers","PLC","Embedded Systems","Firmware","Real-Time Software","Hardware Bring-Up","Calibration","Simulation","Sim-to-Real Transfer","MuJoCo","Isaac Sim","Gazebo","ROS2","Robotics Middleware","Automated Equipment","Robotic Arms","Physical Robots","Packaging Automation","Material Handling","Bin Packing","Motion Planning","Perception","Computer Vision","Sensor Fusion","SLAM","LiDAR","Localization","Obstacle Avoidance","Feedback Control","Pick-and-Place","Data Collection","Evaluation Pipelines","Deployment","Manufacturing","Testing"],
 ["Software Engineering","Data Structures","Algorithms","Object-Oriented Design","Software Development","Code Reviews","Design Reviews","Technical Documentation","On-Call Support","AI-Assisted Development","Generative AI","Industrial Communication Protocols","Optimization","Linear Programming","Combinatorial Optimization","Reinforcement Learning","Imitation Learning","Machine Learning","Deep Learning","Data Pipelines","APIs","REST APIs","Microservices","Distributed Systems","System Design","Unit Testing","Test Automation","CI/CD","Docker","Kubernetes","Linux","Git","SQL","AWS","Cloud Computing","Data Analysis","Data Visualization","Statistics","A/B Testing","Experimentation"],
 ["Programming Languages","Python","C++","Java","JavaScript","TypeScript","C#","Go","Rust","Kotlin","Swift","Scala","MATLAB"],
+["Engineering & Operations","Field Services","Field Service","Installation Quality","Installation","Commissioning","Site Challenges","Site Surveys","Quality Inspection","Equipment Testing","System Integration","Troubleshooting","Diagnostics","Root-Cause Analysis","Preventive Maintenance","Corrective Maintenance","Technical Support","Safety Compliance","Customer Sites","On-Site Support","Hardware Installation","System Deployment","Acceptance Testing","Service Documentation","Spare Parts","Escalation Support"],
 ["Tools & Methods","Agile","Scrum","Jira","Tableau","Excel","Power BI","TensorFlow","PyTorch","scikit-learn","OpenCV","Pandas","NumPy","Spark","Airflow","dbt","Salesforce","HubSpot","Figma","Project Management","Stakeholder Management","Cross-Functional Collaboration","Leadership","Communication","Mentoring","Presentation"]
 ];
 function rtaJdKeywords(jd){
@@ -3697,6 +4008,7 @@ function rtaJdKeywords(jd){
     var d=q(term);
     d=d.replace(/\bGenerative Ai\b/g,"Generative AI").replace(/\bMujoco\b/g,"MuJoCo").replace(/Sim-To-Real/g,"Sim-to-Real").replace(/\bRos\b/g,"ROS").replace(/\bAi\b/g,"AI").replace(/\bMl\b/g,"ML");
     if(/\bros2\b/i.test(jdLower))d=d.replace(/\bROS 2\b/g,"ROS2");
+    if(/\bros 2\b/i.test(jdLower)&&/^ros$/i.test(d))d="ROS 2";
     return d;
   }
   // Responsibility/domain phrases first (maker2 ALL JD KEYWORDS order),
@@ -3736,7 +4048,7 @@ function rtaBulletIssues(text,jd,original){
   var invented=[];
   if(original){
     var allowed={};
-    (String(original).split("\n").slice(2).join("\n").match(/\d+(?:\.\d+)?/g)||[]).forEach(function(n){
+    (String(original).split("\n").filter(function(l){return !/@|linkedin|github|portfolio|https?:|www\./i.test(l)}).join("\n").match(/\d+(?:\.\d+)?/g)||[]).forEach(function(n){
       var v=parseFloat(n);if(v>=1900&&v<=2100)return;
       allowed[n]=1;allowed[String(v)]=1;
     });
@@ -3748,7 +4060,11 @@ function rtaBulletIssues(text,jd,original){
       });
     });
   }
-  return{bullets:bullets.length,noNumber:noNumber,weak:weak,missing:missing,soft:soft,invented:invented};
+  var incomplete=bullets.filter(function(b){
+    var clean=b.trim().replace(/^[-•*·]\s+/,"").replace(/[.!?]$/,"");
+    return clean.length<40||/\b(customized|customised|trained|corporate|using|with|for|to|of|in|on|at|by|across|through|into|from|and|or|the|a|an|including|based|focused|related)$/i.test(clean);
+  });
+  return{bullets:bullets.length,noNumber:noNumber,weak:weak,missing:missing,soft:soft,invented:invented,incomplete:incomplete};
 }
 
 function rtaGeneralFix(built,original,jd,score,title,company){
@@ -3792,21 +4108,126 @@ function rtaGeneralFix(built,original,jd,score,title,company){
     var sumRange=sectionRange("PROFESSIONAL SUMMARY");
     if(sumRange){
       var summary=lines.slice(sumRange[0]+1,sumRange[1]).join(" ").replace(/\s+/g," ").trim();
-      if(summary.length>218){
-        var cut=summary.slice(0,218);
-        var sentenceEnd=Math.max(cut.lastIndexOf(". "),cut.lastIndexOf("! "));
-        if(sentenceEnd>120)cut=cut.slice(0,sentenceEnd+1);
-        else{
-          var comma=Math.max(cut.lastIndexOf(","),cut.lastIndexOf(";"));
-          if(comma>140)cut=cut.slice(0,comma);
-          else cut=cut.replace(/\s+\S*$/,"");
-          cut=cut.replace(/\s+(and|or|with|for|to|of|in|on|across|through|using|by|the|a|an)$/i,"").replace(/[,;:]$/,"").trim();
-          if(!/[.!?]$/.test(cut))cut+=".";
+      // Drop a trailing incomplete fragment sentence ("... trained
+      // customized.") rather than shipping it; the fidelity validator
+      // then forces a Gemini rewrite to a complete 2-sentence summary.
+      var prot=summary.replace(/(\d)\.(\d)/g,"$1<DOT>$2");
+      var sents=prot.split(/(?<=[.!?])\s+/).map(function(x){return x.trim()}).filter(Boolean);
+      if(sents.length>1){
+        var lastClean=sents[sents.length-1].replace(/<DOT>/g,".").replace(/[.!?]$/,"");
+        if(lastClean.length<40||(typeof RTA_DANGLING!=="undefined"&&RTA_DANGLING.test(lastClean))){
+          sents.pop();
+          summary=sents.join(" ").replace(/<DOT>/g,".");
         }
-        summary=cut;
+      }
+      if(summary.length>218){
+        // Only shorten at a sentence boundary that keeps 2 complete
+        // sentences in range; never cut mid-phrase.
+        var cut2=summary.slice(0,218);
+        var ends=[];var reEnd=/[.!?](?=\s|$)/g;var mm2;
+        while((mm2=reEnd.exec(cut2)))ends.push(mm2.index);
+        var chosen="";
+        for(var ei=ends.length-1;ei>=0;ei--){
+          var cand=summary.slice(0,ends[ei]+1);
+          var candSents=cand.replace(/(\d)\.(\d)/g,"$1<DOT>$2").split(/[.!?]+/).filter(function(x){return x.trim()});
+          if(cand.length>=200&&candSents.length===2){chosen=cand;break}
+        }
+        if(chosen)summary=chosen;
+        // Deterministic shortening that keeps both sentences complete:
+        // drop trailing prepositional phrases (no metrics), then filler
+        // adjectives, until within 200-218 characters.
+        var guard=0;
+        while(summary.length>218&&guard++<12){
+          var prot2=summary.replace(/(\d)\.(\d)/g,"$1<DOT>$2");
+          var parts=prot2.split(/(?<=[.!?])\s+/).filter(Boolean);
+          var changed=false;
+          for(var si2=parts.length-1;si2>=0&&summary.length>218;si2--){
+            var sent=parts[si2].replace(/[.!?]$/,"");
+            var tail=sent.match(/\s+(across|at|for|with|during|in|on|through)\s+[^,.;]+$/i);
+            if(tail&&!/\d/.test(tail[0])&&sent.length-tail[0].length>=45){
+              parts[si2]=sent.slice(0,sent.length-tail[0].length)+".";
+              summary=parts.join(" ").replace(/<DOT>/g,".");
+              changed=true;
+            }
+          }
+          if(summary.length<=218)break;
+          var before=summary;
+          summary=summary
+            .replace(/\s+specializing in\s+/i," in ")
+            .replace(/\b(automated|customized|customised|remote|daily|technical|various|several|multiple|advanced|innovative|robust|comprehensive)\s+/gi,"")
+            .replace(/\s{2,}/g," ");
+          if(summary!==before)changed=true;
+          if(!changed)break;
+        }
+      }
+      if(summary.length>=120&&summary.length<200){
+        // Expand a complete but short summary with JD keyword phrases
+        // (candidate confirms JD skills) to reach 200-218 characters.
+        var kws=[];
+        try{kws=rtaJdKeywords(jd).map(function(k){return k.term})
+          .filter(function(k){return summary.toLowerCase().indexOf(k.toLowerCase())<0&&k.length<=28})}catch(eKw){}
+        var additions=[];
+        for(var n=3;n>=1;n--){
+          if(kws.length>=n)additions.push(", with "+kws.slice(0,n).map(function(k){
+            return /^[A-Z]{2,}/.test(k)?k:k.charAt(0).toLowerCase()+k.slice(1);
+          }).join(n===2?" and ":", ").replace(/, ([^,]+)$/," and $1")+" experience");
+        }
+        additions.push(", supporting installation quality and reliable field operations");
+        var firstPeriod=summary.indexOf(". ");
+        if(firstPeriod>=0){
+          var bestAdd="";
+          additions.forEach(function(add){
+            var candLen=summary.length+add.length;
+            if(candLen<=218&&(!bestAdd||Math.abs(210-candLen)<Math.abs(210-(summary.length+bestAdd.length))))bestAdd=add;
+          });
+          if(bestAdd)summary=summary.slice(0,firstPeriod)+bestAdd+summary.slice(firstPeriod);
+          if(summary.length<200){
+            var generic=", delivering measurable results for engineering teams";
+            var fp2=summary.indexOf(". ");
+            if(fp2>=0&&summary.length+generic.length<=218)
+              summary=summary.slice(0,fp2)+generic+summary.slice(fp2);
+          }
+        }
       }
       lines.splice.apply(lines,[sumRange[0]+1,sumRange[1]-sumRange[0]-1,summary,""]);
     }
+    // --- Employers: restore input location on the employer line ---
+    try{
+      if(typeof rtaExtractRoles==="function"){
+        var origRoles=rtaExtractRoles(original);
+        var expRange=sectionRange("WORK EXPERIENCE")||sectionRange("EXPERIENCE");
+        if(expRange)origRoles.forEach(function(role){
+          if(!role.location)return;
+          var probe=(typeof rtaEmployerProbe==="function")?rtaEmployerProbe(role.employer):role.employer;
+          for(var li=expRange[0]+1;li<expRange[1];li++){
+            if(lines[li].toLowerCase().indexOf(String(probe).toLowerCase())>=0&&
+               lines[li].toLowerCase().indexOf(role.location.toLowerCase())<0&&
+               !/^[-•*·]/.test(lines[li].trim())){
+              lines[li]=lines[li].replace(/\s+$/,"")+" | "+role.location;
+              break;
+            }
+          }
+        });
+      }
+    }catch(eLoc){}
+    // --- Education: force the input's degree/school/GPA lines verbatim.
+    // GPA appears exactly once per degree, never converted/duplicated.
+    try{
+      var eduRange=sectionRange("EDUCATION");
+      var origEdu=(typeof rtaEducationLines==="function")?rtaEducationLines(original):[];
+      if(eduRange&&origEdu.length){
+        lines.splice.apply(lines,[eduRange[0]+1,eduRange[1]-eduRange[0]-1].concat(origEdu).concat([""]));
+      }else if(eduRange){
+        for(var di=eduRange[0]+1;di<eduRange[1];di++){
+          var seenGpa={};
+          lines[di]=lines[di].replace(/\s*,?\s*\b(?:c?gpa)\s*[:\-]?\s*([0-9]+(?:\.[0-9]+)?(?:\s*\/\s*[0-9]+(?:\.[0-9]+)?)?)/gi,function(m0,g){
+            var key=g.replace(/\s+/g,"");
+            if(seenGpa[key])return"";
+            seenGpa[key]=1;return" GPA: "+key;
+          }).replace(/\s{2,}/g," ").trim();
+        }
+      }
+    }catch(eEdu){}
     // --- Skills: keep only real hard skills evidenced in the original
     // resume. JD keywords are used for ORDER, never added as new skills.
     // Verb/gerund junk mined from JD sentences is dropped. ---
@@ -3823,7 +4244,7 @@ function rtaGeneralFix(built,original,jd,score,title,company){
         m[2].split(",").forEach(function(raw){
           var skill=raw.trim().replace(/\.$/,"");
           var key=skill.toLowerCase();
-          if(!skill||seenSkill[key]||rtaSoftSkill(skill)||junkSkill.test(skill))return;
+          if(!skill||seenSkill[key]||seenSkill[key.replace(/s$/,"")]||seenSkill[key+"s"]||rtaSoftSkill(skill)||junkSkill.test(skill))return;
           if(skill.split(/\s+/).length>4)return;
           if(/\band\b/i.test(skill)&&skill.split(/\s+/).length>2)return;
           // Maker2 rule: JD-mentioned skills/tools are kept (candidate
@@ -3863,11 +4284,15 @@ function rtaGeneralFix(built,original,jd,score,title,company){
         cats.forEach(function(c){var i=c.indexOf(":");byCat[c.slice(0,i).trim()]=c.slice(i+1).split(",").map(function(x){return x.trim()}).filter(Boolean)});
         rtaJdKeywords(jd).forEach(function(k){
           var key=normKey(k.term);
-          if(have[key]||have[key.replace(/s$/,"")]||rtaSoftSkill(k.term))return;
+          if(have[key]||have[key.replace(/s$/,"")]||have[key+"s"]||rtaSoftSkill(k.term))return;
+          if(Object.keys(have).some(function(h){return h.length>key.length&&h.indexOf(key)>=0}))return;
           if(Object.keys(have).length>=80)return;
           var cat=k.cat;
           // merge into an existing similar category when present
-          var existing=Object.keys(byCat).filter(function(c){return c.toLowerCase().indexOf(cat.split(" ")[0].toLowerCase())>=0})[0];
+          var existing=Object.keys(byCat).filter(function(c){
+            var cl=c.toLowerCase(),catl=cat.toLowerCase();
+            return cl===catl||cl.indexOf(catl.split(" ")[0])===0&&catl.indexOf(cl.split(" ")[0])===0&&cl.split(" ")[0]===catl.split(" ")[0];
+          })[0];
           if(existing)cat=existing;
           if(!byCat[cat])byCat[cat]=[];
           byCat[cat].unshift(k.term);have[key]=1;
@@ -3886,6 +4311,46 @@ function rtaGeneralFix(built,original,jd,score,title,company){
           var seen2={};byCat[c]=byCat[c].filter(function(x){var k=normKey(x);if(seen2[k])return false;seen2[k]=1;return true});
         });
         cats=Object.keys(byCat).filter(function(c){return byCat[c].length}).map(function(c){return c+": "+byCat[c].join(", ")});
+        // Skills must total 50-90 words: pad with JD keywords first, then
+        // the original resume's own skills; prune non-JD tail over 90.
+        function skillsWords(){return cats.join(" ").split(/\s+/).filter(Boolean).length}
+        if(skillsWords()<50){
+          var have2={};
+          cats.forEach(function(c){c.split(":").slice(1).join(":").split(",").forEach(function(x){have2[normKey(x)]=1})});
+          var origSkillsText=ht(String(original||""),/^(technical\s+|core\s+)?(skills|competencies|technologies)\b/i);
+          var padItems=[];
+          rtaJdKeywords(jd).forEach(function(k){if(!have2[normKey(k.term)]&&!rtaSoftSkill(k.term))padItems.push(k.term)});
+          origSkillsText.split("\n").forEach(function(line){
+            if(/soft skills|certifications/i.test(line))return;
+            var m3=/^([^:]{2,40}):\s*(.+)$/.exec(line.trim());
+            var body=m3?m3[2]:line;
+            body.split(",").forEach(function(raw){
+              var sk=raw.trim().replace(/\.$/,"").replace(/\s*\([^)]*\)\s*$/,"");
+              if(sk&&sk.split(/\s+/).length<=4&&!rtaSoftSkill(sk)&&!junkSkill.test(sk))padItems.push(sk);
+            });
+          });
+          for(var pi=0;pi<padItems.length&&skillsWords()<56;pi++){
+            var item=padItems[pi],ikey=normKey(item);
+            if(have2[ikey])continue;
+            have2[ikey]=1;
+            var targetCat=cats.length-1;
+            if(targetCat<0){cats.push("Tools & Methods: "+item);continue}
+            cats[targetCat]=cats[targetCat]+", "+item;
+          }
+        }
+        if(skillsWords()>90){
+          var jdKeys2={};rtaJdKeywords(jd).forEach(function(k){jdKeys2[normKey(k.term)]=1});
+          for(var ci=cats.length-1;ci>=0&&skillsWords()>90;ci--){
+            var colon=cats[ci].indexOf(":");
+            var catName=cats[ci].slice(0,colon),items2=cats[ci].slice(colon+1).split(",").map(function(x){return x.trim()}).filter(Boolean);
+            for(var ii=items2.length-1;ii>=0&&skillsWords()>90;ii--){
+              if(jdKeys2[normKey(items2[ii])])continue;
+              items2.splice(ii,1);
+              cats[ci]=catName+": "+items2.join(", ");
+            }
+          }
+          cats=cats.filter(function(c){return c.split(":").slice(1).join(":").trim()});
+        }
       })();
       if(cats.length)lines.splice.apply(lines,[skillRange[0]+1,skillRange[1]-skillRange[0]-1].concat(cats).concat([""]));
     }
@@ -3909,7 +4374,8 @@ function rtaGeneralFix(built,original,jd,score,title,company){
       // never end on a dangling preposition/article/conjunction
       b=b.replace(/\s+from\s+[\d.]+\s*[a-z%]*\s+to\s+[\d.]+$/i,"").replace(/\s+(to|from)\s+[\d.]+$/i,"");
       var prev;
-      do{prev=b;b=b.replace(/\s+(and|or|with|for|to|of|in|on|at|by|across|through|using|into|from|the|a|an|their|its)$/i,"").replace(/[,;:]$/,"").trim()}while(b!==prev);
+      do{prev=b;b=b.replace(/\s+(and|or|with|for|to|of|in|on|at|by|across|through|using|into|from|the|a|an|their|its|customized|customised|trained|corporate|including|based|focused|related)$/i,"").replace(/[,;:]$/,"").trim()}while(b!==prev);
+      b=b.replace(/\s+(across|for|with|to|from)\s+[\d.]+$/i,"").trim();
       return b;
     }
     var usedVerbs={};
@@ -3925,7 +4391,7 @@ function rtaGeneralFix(built,original,jd,score,title,company){
         first=RTA_WEAK_VERB_FIX[first].toLowerCase();
       }
       if(usedVerbs[first]){
-        var alts=["Engineered","Architected","Delivered","Optimized","Accelerated","Streamlined","Spearheaded","Validated"];
+        var alts=["Engineered","Architected","Delivered","Optimized","Accelerated","Streamlined","Spearheaded","Validated","Integrated","Automated","Developed","Designed","Created","Launched","Improved","Reduced","Configured","Generated","Partnered","Led","Owned","Built","Deployed","Presented","Authored","Evaluated","Diagnosed","Calibrated","Programmed","Coordinated","Scaled","Tested","Reviewed"];
         for(var ai=0;ai<alts.length;ai++){if(!usedVerbs[alts[ai].toLowerCase()]){b=alts[ai]+b.slice(b.split(/\s+/)[0].length);first=alts[ai].toLowerCase();break}}
       }
       usedVerbs[first]=1;
@@ -4064,25 +4530,137 @@ function _t(t){
   return Ie(u);
 }
 function Dt(t,kind){
-  var fit=kind==="cover"?rtaFitLayout(t,792,57.6,0.5,kind):rtaFitLayout(t,842,29,0.5,kind),scale=fit.scale;
-  var bodyHalf=Math.round(scale.body*2),nameHalf=Math.round(scale.name*2),headHalf=Math.round(scale.heading*2);
-  var lineTwips=Math.round(scale.body*scale.leading*20);
-  var paras=fit.items.map(function(item){
-    if(item.type==="blank")return'<w:p><w:pPr><w:spacing w:after="'+Math.round(scale.blank*20)+'"/></w:pPr></w:p>';
-    var half=item.type==="name"?nameHalf:item.type==="heading"?headHalf:bodyHalf;
-    var before=item.type==="heading"?Math.round(scale.headingGap*20):0;
-    var indent=item.type==="bullet"?'<w:ind w:left="480" w:hanging="240"/>':"";
-    var align=(item.type==="name"&&kind!=="cover")||item.type==="contact"?'<w:jc w:val="center"/>':"";
-    var border=item.type==="heading"?'<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="2" w:color="8699AA"/></w:pBdr>':"";
-    var caps=item.type==="name"||item.type==="heading"?'<w:smallCaps/>':"";
-    var color=item.type==="heading"?'<w:color w:val="234567"/>':"";
-    return'<w:p><w:pPr><w:spacing w:before="'+before+'" w:after="0" w:line="'+lineTwips+'" w:lineRule="atLeast"/>'+indent+align+border+'</w:pPr><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'+caps+color+(item.bold||item.type==="heading"?"<w:b/>":"")+'<w:sz w:val="'+half+'"/><w:szCs w:val="'+half+'"/></w:rPr><w:t xml:space="preserve">'+Ot(item.text)+"</w:t></w:r></w:p>";
-  }).join("");
-  var doc='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+paras+'<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="'+marginTwips+'" w:right="864" w:bottom="'+marginTwips+'" w:left="864"/></w:sectPr></w:body></w:document>';
+  var doc=rtaParseDoc(t,kind);
+  var isCover=kind==="cover";
+  // maker2 page setup: A4, 28.5pt side margins, 17pt top, 29pt bottom.
+  var marginLeft=isCover?1152:570,marginRight=isCover?1152:590;
+  var marginTop=isCover?1152:340,marginBottom=isCover?1152:580;
+  var pageW=isCover?12240:11906,pageH=isCover?15840:16838;
+  var rightTab=pageW-marginLeft-marginRight;
+  function run(text,opts){
+    opts=opts||{};
+    var half=opts.half||20;
+    return'<w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'+
+      (opts.caps?"<w:smallCaps/>":"")+(opts.color?'<w:color w:val="'+opts.color+'"/>':"")+
+      (opts.bold?"<w:b/>":"")+(opts.italic?"<w:i/>":"")+
+      '<w:sz w:val="'+half+'"/><w:szCs w:val="'+half+'"/></w:rPr>'+
+      '<w:t xml:space="preserve">'+Ot(text)+"</w:t></w:r>";
+  }
+  function para(runs,opts){
+    opts=opts||{};
+    var before=opts.before||0,after=opts.after||0;
+    var line=opts.line||240;
+    var tabs=opts.rightTab?'<w:tabs><w:tab w:val="right" w:pos="'+rightTab+'"/></w:tabs>':"";
+    var indent=opts.indent?'<w:ind w:left="'+opts.indent+'"'+(opts.hanging?' w:hanging="'+opts.hanging+'"':"")+'/>':"";
+    var align=opts.align?'<w:jc w:val="'+opts.align+'"/>':"";
+    var border=opts.border?'<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="2" w:color="8699AA"/></w:pBdr>':"";
+    return'<w:p><w:pPr><w:spacing w:before="'+before+'" w:after="'+after+'" w:line="'+line+'" w:lineRule="atLeast"/>'+
+      tabs+indent+align+border+'</w:pPr>'+runs+"</w:p>";
+  }
+  var linkRels=[];
+  function linkRun(label,href){
+    var id="rId"+(linkRels.length+2);
+    linkRels.push({id:id,href:href});
+    return'<w:hyperlink r:id="'+id+'"><w:r><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman"/>'+
+      '<w:color w:val="0563C1"/><w:u w:val="single"/><w:sz w:val="20"/><w:szCs w:val="20"/></w:rPr>'+
+      '<w:t xml:space="preserve">'+Ot(label)+"</w:t></w:r></w:hyperlink>";
+  }
+  function contactRuns(contactLine){
+    return String(contactLine).split(/\s*\|\s*/).map(function(part){
+      var label=part.trim();
+      var em=/[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}/.exec(label);
+      var url=/(https?:\/\/[^\s]+|(?:www\.)?(?:[A-Za-z0-9\-]+\.)+[A-Za-z]{2,}(?:\/[^\s|]*)?)/.exec(label);
+      if(em&&label.length<=em[0].length+4)return linkRun(em[0],"mailto:"+em[0]);
+      if(url&&/linkedin|github|portfolio|\.io|\.com|\.dev|\.me|www\.|https?:/i.test(label)&&!/^\+?[\d\s().-]+$/.test(label)){
+        var href=/^https?:\/\//i.test(url[0])?url[0]:"https://"+url[0];
+        var lab=url[0].replace(/^https?:\/\//i,"").replace(/^www\./i,"").replace(/\/$/,"");
+        return linkRun(lab,href);
+      }
+      return run(label);
+    }).join(run(" | "));
+  }
+  function rowPara(left,right,opts){
+    opts=opts||{};
+    var runs=run(left,opts);
+    if(right)runs+=run("\t",opts)+run(right,opts);
+    return para(runs,{rightTab:!!right,before:opts.before||0,after:opts.after||0,line:opts.line||240});
+  }
+  var paras=[];
+  var name=doc.name||"Your Name";
+  if(name===name.toUpperCase())name=_titleCase(name);
+  if(isCover){
+    paras.push(para(run(name,{bold:true}),{after:40}));
+    doc.contact.forEach(function(c){paras.push(para(contactRuns(c),{after:40}))});
+    paras.push(para("",{after:120}));
+    var parasText=[],cur=[];
+    doc.sections.forEach(function(s){s.lines.forEach(function(l){
+      var tt=l.trim();
+      if(!tt){if(cur.length){parasText.push(cur.join(" "));cur=[]}}else cur.push(tt);
+    })});
+    if(cur.length)parasText.push(cur.join(" "));
+    parasText.forEach(function(p){paras.push(para(run(p),{after:140,line:300}))});
+  }else{
+    paras.push(para(run(name,{bold:true,caps:true,half:48}),{align:"center",after:40,line:300}));
+    doc.contact.forEach(function(c){paras.push(para(contactRuns(c),{align:"center",after:20}))});
+    doc.sections.forEach(function(sec){
+      if(sec.key==="summary"){
+        var summary=sec.lines.map(function(l){return l.trim()}).filter(Boolean).join(" ");
+        if(summary)paras.push(para(run(summary),{before:120,after:40}));
+        return;
+      }
+      paras.push(para(run(_secTitle(sec),{bold:true,caps:true,half:23,color:"234567"}),
+        {before:sec.key==="experience"?120:200,after:70,border:true,line:260}));
+      if(sec.key==="skills"||sec.key==="cert"){
+        sec.lines.forEach(function(line){
+          var tt=line.trim().replace(/^[-•*·]\s+/,"");if(!tt)return;
+          if(sec.key==="cert"&&!/^certifications?\s*:/i.test(tt))tt="Certifications: "+tt;
+          var m=/^([^:]{2,42}:\s*)/.exec(tt);
+          var runs=m?run(m[1],{bold:true})+run(tt.slice(m[1].length)):run(tt);
+          paras.push(para(runs,{indent:280,after:20}));
+        });
+        return;
+      }
+      _blocks(sec).forEach(function(b,bi){
+        if(bi>0&&(sec.key==="experience"||sec.key==="projects"))
+          paras.push(para("",{after:60,line:120}));
+        if(b.para){paras.push(para(run(b.para),{after:40}));return}
+        if(sec.key==="experience"){
+          paras.push(rowPara(b.title||b.head||"",b.date||"",{bold:true}));
+          if(b.company||b.location)paras.push(rowPara(b.company||"",b.location||"",{italic:true}));
+        }else if(sec.key==="education"){
+          paras.push(rowPara(b.title||b.head||"",b.date||"",{bold:true}));
+          if(b.company||b.gpa)paras.push(rowPara(b.company||"",b.gpa||"",{italic:true}));
+        }else if(sec.key==="projects"){
+          var seg=String(b.head||"").split(/\s+\|\s+/);
+          var runs=run(seg[0].trim(),{bold:true});
+          if(seg.length>=2)runs+=run(" | "+seg.slice(1).join(" | ").trim());
+          if(!/[.!?]$/.test(String(b.head||"").trim()))runs+=run(".");
+          paras.push(para(runs,{after:20}));
+        }else{
+          if(b.head)paras.push(rowPara(b.title||b.head,b.date||"",{bold:true}));
+          if(b.company)paras.push(rowPara(b.company,b.location||"",{italic:true}));
+        }
+        b.bullets.forEach(function(bullet){
+          paras.push(para(run("•  "+bullet),{indent:560,hanging:280,after:20}));
+        });
+        b.extra.forEach(function(x){paras.push(para(run(x),{after:20}))});
+      });
+    });
+  }
+  var docXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>'+
+    paras.join("")+
+    '<w:sectPr><w:pgSz w:w="'+pageW+'" w:h="'+pageH+'"/><w:pgMar w:top="'+marginTop+'" w:right="'+marginRight+'" w:bottom="'+marginBottom+'" w:left="'+marginLeft+'"/></w:sectPr></w:body></w:document>';
   var types='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>';
   var rels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>';
   var enc=new TextEncoder;
-  return Mt([{name:"[Content_Types].xml",data:enc.encode(types)},{name:"_rels/.rels",data:enc.encode(rels)},{name:"word/document.xml",data:enc.encode(doc)}]);
+  var parts=[{name:"[Content_Types].xml",data:enc.encode(types)},{name:"_rels/.rels",data:enc.encode(rels)},{name:"word/document.xml",data:enc.encode(docXml)}];
+  if(linkRels.length){
+    var docRels='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+
+      linkRels.map(function(l){return'<Relationship Id="'+l.id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="'+Ot(l.href)+'" TargetMode="External"/>'}).join("")+
+      "</Relationships>";
+    parts.push({name:"word/_rels/document.xml.rels",data:enc.encode(docRels)});
+  }
+  return Mt(parts);
 }
 
 function Pt(t){var i={"•":"","–":"","—":"","‘":"","’":"","“":"","”":"","…":"","·":"·","→":"->","✓":"-","✕":"x"," ":" "};return String(t).replace(/[•–—‘’“”…·→✓✕\u00a0]/g,function(e){return i[e]}).replace(/[^\x09\x20-\xff]/g,"?")}function $t(t){return Pt(t).replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)")}function qt(t,i){var e=t.split(/\s+/).filter(Boolean),n=[],r="";if(e.forEach(function(l){while(l.length>i){if(r)n.push(r),r="";n.push(l.slice(0,i)),l=l.slice(i)}if(!r)r=l;else if((r+" "+l).length<=i)r+=" "+l;else n.push(r),r=l}),r)n.push(r);return n.length?n:[""]}function Kt(t,i){if(!z()){W("Unlock with your access code first.");return}function e(){var n=document.createElement("textarea");n.value=t,n.setAttribute("readonly",""),n.style.position="fixed",n.style.top="0",n.style.left="0",n.style.opacity="0",document.body.appendChild(n),n.focus(),n.select(),n.setSelectionRange(0,t.length);try{if(document.execCommand("copy"))W(i+" copied to clipboard.");else W("Copy failed — select the text manually.")}catch(r){W("Copy failed — select the text manually.")}n.remove()}if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(function(){W(i+" copied to clipboard.")},e);else e()}a("downloadPdfBtn").addEventListener("click",function(){_downloadPdf("resume")}),a("downloadDocxBtn").addEventListener("click",function(){if(!F)return;try{Oe(rtaFileName("resume","docx"),new Blob([Dt(F,"resume")],{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}))}catch(e){W("DOCX download failed — downloading TXT instead.");try{Qt(rtaFileName("resume","txt"),F)}catch(e2){Kt(F,"Resume")}}}),a("downloadResumeBtn").addEventListener("click",function(){if(F)Qt(rtaFileName("resume","txt"),F)}),a("copyResumeBtn").addEventListener("click",function(){if(F)Kt(F,"Resume")}),a("againBtn").addEventListener("click",function(){if(!z()){W("Unlock with your access code first.");return}if(P)return;ft(!1),rtaCover={text:"",before:null,after:null},a("coverOutput").classList.remove("on"),a("jdText").value="",a("companyInput").value="",a("roleInput").value="",a("jdText").dispatchEvent(new Event("input")),Re(1),a("jdText").focus(),a("workspace").scrollIntoView({behavior:"smooth",block:"start"}),W("Paste the next job description — your resume stays loaded.")});
