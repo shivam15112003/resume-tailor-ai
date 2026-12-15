@@ -2338,7 +2338,7 @@ async function rtaMakeCover(){
       if(geminiText.length<200)throw Error("gemini-too-short");
       chosen={text:geminiText,after:scoreCover(geminiText,jd,role,company).score};
     }catch(e){
-      W("That Gemini key didn't work — check it and try again.");
+      W(rtaGeminiErrorMessage(e));
       return;
     }
   }
@@ -3419,27 +3419,51 @@ function rtaPromptGeminiKey(statusEl,kind){
   }
   if(field)field.focus({preventScroll:false});
 }
+function rtaCleanGeminiKey(key){
+  return String(key||"").trim().replace(/^["']|["']$/g,"").replace(/\s+/g,"");
+}
+function rtaGeminiErrorMessage(e){
+  var msg=String((e&&e.message)||e||"");
+  if(msg==="no-gemini-key")return "Add your Gemini API key above and try again.";
+  if(/API_KEY_INVALID|API key not valid/i.test(msg))return "That Gemini key is not valid. Create a new key at aistudio.google.com/apikey, copy it fully, and paste it again.";
+  if(/gemini-http-403|PERMISSION_DENIED|API_KEY_SERVICE_BLOCKED/i.test(msg))return "Gemini refused this key (403). Make sure the key is from Google AI Studio and the Gemini API is enabled for its project, then try again.";
+  if(/gemini-http-429|RESOURCE_EXHAUSTED|quota/i.test(msg))return "Gemini quota limit reached for this key (429). Wait a minute and try again, or use a key from another project.";
+  if(/gemini-http-503|UNAVAILABLE|high demand/i.test(msg))return "Gemini is busy right now (503 high demand) — your key is fine. Wait a few seconds and try again.";
+  if(/gemini-http-404/i.test(msg))return "Gemini model unavailable (404) — your key is fine. Try again in a moment.";
+  if(msg==="gemini-network")return "Could not reach Gemini (network). Check your internet connection and try again — your key was not rejected.";
+  if(msg==="gemini-empty"||msg==="gemini-too-short")return "Gemini returned an empty or incomplete answer — your key worked. Try again.";
+  return "Gemini error: "+msg.replace(/^gemini-http-/,"HTTP ")+". Try again; if it repeats, create a fresh key at aistudio.google.com/apikey.";
+}
 async function rtaGeminiGenerate(prompt){
-  var key=rtaGeminiKey();
+  var key=rtaCleanGeminiKey(rtaGeminiKey());
   if(!key)throw Error("no-gemini-key");
-  var models=["gemini-2.5-flash","gemini-2.0-flash"];
+  var models=["gemini-2.5-flash","gemini-3-flash-preview"];
   var lastError=null;
   for(var m=0;m<models.length;m++){
-    var response;
-    try{
-      response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+models[m]+":generateContent",{
-        method:"POST",
-        headers:{"Content-Type":"application/json","x-goog-api-key":key},
-        body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:8192}})
-      });
-    }catch(e){throw Error("gemini-network")}
-    if(response.status===404){lastError=Error("gemini-http-404");continue}
-    if(!response.ok)throw Error("gemini-http-"+response.status);
-    var data=await response.json();
-    var text="";
-    try{text=data.candidates[0].content.parts.map(function(part){return part.text||""}).join("")}catch(e){}
-    if(!text.trim())throw Error("gemini-empty");
-    return text.trim().replace(/^```[a-z]*\n?/i,"").replace(/\n?```$/,"").trim();
+    for(var attempt=0;attempt<3;attempt++){
+      var response;
+      try{
+        response=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+models[m]+":generateContent",{
+          method:"POST",
+          headers:{"Content-Type":"application/json","x-goog-api-key":key},
+          body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{temperature:0.4,maxOutputTokens:16384}})
+        });
+      }catch(e){lastError=Error("gemini-network");await new Promise(function(r){setTimeout(r,1500*(attempt+1))});continue}
+      if(!response.ok){
+        var detail="";
+        try{var errData=await response.json();detail=(errData.error&&errData.error.message)||""}catch(e){}
+        lastError=Error("gemini-http-"+response.status+(detail?": "+detail:""));
+        if(response.status===400||response.status===403)throw lastError;
+        if(response.status===404)break;
+        if(response.status===429||response.status===503){await new Promise(function(r){setTimeout(r,2000*(attempt+1))});continue}
+        throw lastError;
+      }
+      var data=await response.json();
+      var text="";
+      try{text=data.candidates[0].content.parts.map(function(part){return part.text||""}).join("")}catch(e){}
+      if(!text.trim()){lastError=Error("gemini-empty");continue}
+      return text.trim().replace(/^```[a-z]*\n?/i,"").replace(/\n?```$/,"").trim();
+    }
   }
   throw lastError||Error("gemini-http-404");
 }
@@ -3777,7 +3801,7 @@ async function rtaTailorWithFallback(t,i,score,role,company){
     var scored=safeScore(text,i,role);
     return{best:{built:{text:text},score:scored},trials:[],floorMet:scored.targeted>=90&&scored.general>=90};
   }catch(e){
-    W("That Gemini key didn't work — check it and try again.");
+    W(rtaGeminiErrorMessage(e));
     return null;
   }
 }
@@ -3803,7 +3827,7 @@ async function rtaAiChangeGemini(kind,instruction){
     saveState();
     return true;
   }catch(e){
-    status.textContent="That Gemini key didn't work — check the key above and try again. Nothing was changed.";
+    status.textContent=rtaGeminiErrorMessage(e)+" Nothing was changed.";
     return false;
   }
 }
