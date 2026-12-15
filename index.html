@@ -3353,6 +3353,41 @@ async function rtaGeminiGenerate(prompt){
   }
   throw lastError||Error("gemini-http-404");
 }
+function rtaEmployerTokens(text){
+  var tokens=[],seen={};
+  var lines=String(text||"").split("\n").map(function(l){return l.trim()});
+  var inExp=false;
+  function add(seg){
+    seg=String(seg||"").replace(/\s+/g," ").trim();
+    if(seg.length<3||seg.length>70)return;
+    if(/\d{4}|@|https?:|www\./i.test(seg))return;
+    if(/^(work experience|experience|projects?|education|technical skills|skills|summary|certifications?)$/i.test(seg))return;
+    if(!/[A-Z]/.test(seg))return;
+    var key=seg.toLowerCase();
+    if(seen[key])return;seen[key]=1;tokens.push(seg);
+  }
+  for(var i=0;i<lines.length;i++){
+    var t=lines[i];
+    if(/^(work\s+)?experience$/i.test(t)){inExp=true;continue}
+    if(inExp&&/^(projects?|technical skills|skills|education|certifications?)$/i.test(t))break;
+    if(!inExp||!t||/^[-•*·]/.test(t))continue;
+    // "Employer | Tech | City" or "Employer, City" line (usually right after a dated title line)
+    if(/\|/.test(t))add(t.split("|")[0]);
+    else if(/^[A-Z][A-Za-z0-9&.' -]{2,44},\s*[A-Z]/.test(t)&&!/\b(19|20)\d{2}\b/.test(t))add(t.split(",")[0]);
+    // "Title — Employer (2022–2024)" style
+    var m=t.match(/[—–-]\s*([A-Z][A-Za-z0-9&.' ]{2,44}?)\s*(?:\(|,|\|)/);
+    if(m&&/\b(19|20)\d{2}\b/.test(t)&&/(tech|inc|llc|university|labs?|systems|robotics|technologies|corp|company)$/i.test(m[1].trim()))add(m[1]);
+  }
+  return tokens;
+}
+function rtaMissingEmployers(output,original){
+  var out=String(output||"").toLowerCase();
+  return rtaEmployerTokens(original).filter(function(tok){
+    // match on the distinctive first word(s) so "Arizona State University (Global...)" still counts
+    var probe=tok.toLowerCase().replace(/\(.*$/,"").trim();
+    return probe&&out.indexOf(probe)<0;
+  });
+}
 async function rtaTailorWithFallback(t,i,score,role,company){
   if(!rtaGeminiKey()){
     rtaPromptGeminiKey(null);
@@ -3360,17 +3395,32 @@ async function rtaTailorWithFallback(t,i,score,role,company){
     return null;
   }
   W("Gemini is tailoring your resume…");
-  try{
-    var text=await rtaGeminiGenerate(
-      "Tailor this resume for the job description. Keep every fact truthful: do not invent employers, dates, degrees, or metrics the resume does not support. "+
-      "Write 500-560 words in total so it fills one page. Structure: name, contact line, PROFESSIONAL SUMMARY (3 sentences, 50-60 words), TECHNICAL SKILLS (categorized hard skills only, real skill names of at most 3 words — no soft skills such as leadership, communication or presentation, and no sentence fragments in the skills section), WORK EXPERIENCE with bullet points starting with •, EDUCATION last. "+
-      "Bullets, not paragraphs: every bullet is ONE sentence of 18-24 words and at most 175 characters, so it prints on at most two lines — never two sentences in one bullet. Use 12-14 bullets in total, newest role first, and put a number in every bullet. "+
+  var basePrompt=
+      "Tailor this resume for the job description using ONLY facts in the resume. Never invent employers, job titles, dates, degrees, GPA, metrics, team sizes, mentoring, promotions, or skills the resume does not support. "+
+      "CRITICAL: keep every employer as its own separate role with its exact employer name and exact dates from the resume — never merge two employers into one role, never move bullets between employers, and never drop a role. Keep the Projects section if the resume has one. "+
+      "Write 500-560 words in total so it fills one page, expanding only by rewording real bullets with their real tools, scope and results. Structure: name, contact line, PROFESSIONAL SUMMARY, WORK EXPERIENCE with bullet points starting with •, PROJECTS with bullet points starting with • (if present in the resume), TECHNICAL SKILLS (categorized hard skills only, each a real skill name of at most 3 words taken from the resume — no soft skills, no verbs such as Develop/Integrate/Understanding, no sentence fragments), EDUCATION last with degrees, schools and dates exactly as in the resume. "+
+      "SUMMARY: exactly 2 printed lines — 200 to 218 characters in total, made of 2 long sentences of about 100 characters each. Sentence 1 (about 100 characters): exact job title plus strongest job-relevant real evidence with one real number from the resume. Sentence 2 (about 100 characters): \"Proficient in <tool>, <tool> and <tool>, with a focus on <area> and <area>.\" (tools taken from the resume) A short summary under 190 characters is wrong; over 218 wraps to a third line and is wrong. "+
+      "Bullets, not paragraphs: every bullet is ONE complete sentence of 16-24 words and at most 175 characters, ending with a period and never ending mid-phrase. Use a number only where the resume gives one — if a bullet has no real number, write it without a number rather than inventing one. "+
       "No repeated phrases, no filler words (several, various, numerous, and more, etc.), no pronouns at all (I, me, my, we, our, they, them, their), no weak verbs, and consistent US spelling throughout — proofread every word. "+
-      "Show growth in every role: progression from the oldest role to the newest in the summary, plus one bullet per role showing expanded scope, ownership, mentoring, or promotion. Evidence soft skills inside experience bullets instead of listing them. "+
-      "Mirror the exact job title in the summary and exact job keywords where the resume supports them. Return only the resume text.\n\nJOB TITLE: "+(role||"")+"\nCOMPANY: "+(company||"")+
-      "\n\nJOB DESCRIPTION:\n"+i.slice(0,12000)+"\n\nRESUME:\n"+t.slice(0,12000));
-    if(text.length<300)throw Error("gemini-too-short");
-    text=rtaGeneralFix(text,t,i,score,role,company);
+      "Mirror the exact job title in the summary and exact job keywords only where the resume already evidences them. Actually tailor: rewrite bullets (do not copy them unchanged) to lead with the job-relevant tools, methods and results already in each bullet, and choose summary evidence from the experience/projects most relevant to this job, not unrelated work. Return only the resume text.\n\nJOB TITLE: "+(role||"")+"\nCOMPANY: "+(company||"")+
+      "\n\nJOB DESCRIPTION:\n"+i.slice(0,12000)+"\n\nRESUME:\n"+t.slice(0,12000);
+  try{
+    var text="",missing=[],summaryChars=0,titleMissing=false;
+    for(var attempt=0;attempt<3;attempt++){
+      var corrections=[];
+      if(missing.length)corrections.push("your previous draft merged or dropped these employers: "+missing.join(", ")+". Keep each as a separate role with its exact dates and only its own bullets");
+      if(summaryChars&&(summaryChars<190||summaryChars>218))corrections.push("your previous summary was "+summaryChars+" characters. Rewrite it to exactly 2 printed lines: 200-218 characters, 2 sentences, using the most job-relevant real evidence");
+      if(titleMissing)corrections.push("your previous summary did not contain the exact job title \""+role+"\". Start sentence 1 with that exact title");
+      var prompt=basePrompt+(corrections.length?"\n\nCORRECTION: "+corrections.join(". ")+".":"");
+      text=await rtaGeminiGenerate(prompt);
+      if(text.length<300)throw Error("gemini-too-short");
+      text=rtaGeneralFix(text,t,i,score,role,company);
+      missing=rtaMissingEmployers(text,t);
+      var sumMatch=text.match(/PROFESSIONAL SUMMARY\n([^\n]+)/);
+      summaryChars=sumMatch?sumMatch[1].trim().length:0;
+      titleMissing=!!(role&&sumMatch&&sumMatch[1].toLowerCase().indexOf(String(role).toLowerCase())<0);
+      if(!missing.length&&summaryChars>=190&&summaryChars<=218&&!titleMissing)break;
+    }
     var scored=safeScore(text,i,role);
     return{best:{built:{text:text},score:scored},trials:[],floorMet:scored.targeted>=90&&scored.general>=90};
   }catch(e){
@@ -3387,7 +3437,7 @@ async function rtaAiChangeGemini(kind,instruction){
   try{
     var text=await rtaGeminiGenerate(
       "Apply this change to the "+(kind==="cover"?"cover letter":"resume")+" below: \""+instruction+"\". "+
-      "Keep every fact truthful; do not invent employers, dates, degrees, metrics, or skills the text does not support, unless the requested change itself asks to add a named skill. "+
+      "Keep every fact truthful; do not invent employers, dates, degrees, metrics, or skills the text does not support, unless the requested change itself asks to add a named skill. Keep every employer separate with its exact dates, never merge roles, and keep the Projects section. The summary must stay exactly 2 printed lines (200-218 characters, 2 sentences). "+
       (kind==="cover"
         ? "Keep it to three short paragraphs, 250-400 words, addressed to the company and role where given. "
         : "Keep it 500-560 words to fit one page, same sections in the same order, bullet points starting with •. Every bullet stays one sentence of 18-24 words and at most 175 characters (two printed lines maximum, never a paragraph), with a number in every bullet. No filler words (several, various, numerous, and more, etc.), no pronouns (I, me, my, we, our, they, them, their), consistent US spelling, and a clear growth signal in every role. ")+
@@ -3569,7 +3619,6 @@ function rtaGeneralPenalty(pe,text,bullets,quantRatio,words,repeatedWords,repeat
   }
   if(words>=450&&words<480)penalty+=2;
   if(words>620)penalty+=Math.min(8,(words-620)/25);
-  if(!/progressed|promoted|promotion|expanded scope|mentored/i.test(text))penalty+=3;
   if(skillsSection){
     var junk=skillsSection.split(/[\n,]/).filter(function(item){
       var v=item.replace(/^[^:]{2,40}:\s*/,"").trim();
@@ -3588,6 +3637,9 @@ function rtaFileName(kind,ext){
 }
 
 function It(t,i,e){var n=t.toLowerCase(),r=Ft(i,e),l=Nt(i,r),s=l.filter(function(I){return X(n,I)}),o=l.filter(function(I){return!X(n,I)}),u=0,m=0;l.forEach(function(I){var re=1+Math.min(2,Me(i.toLowerCase(),I)-1)+(I.indexOf(" ")>=0?0.5:0)-(Le[I]?0.4:0);if(u+=re,X(n,I))m+=re});var p=u?m/u:l.length?s.length/l.length:0.5,f=t.split(/\n/).map(function(I){return I.trim()}).filter(Boolean),b=f.filter(function(I){return/^[-•*·]/.test(I)}),c=b.length?b:f.filter(function(I){return I.length>40&&!/@/.test(I)}),d=c.filter(function(I){return/\d/.test(I)}),v=c.length?d.length/c.length:0;function g(I){return I.replace(/^[-•*·\s]+/,"").split(/\s+/)[0].toLowerCase().replace(/[^a-z]/g,"")}var J=c.filter(function(I){return be.indexOf(g(I))>=0}).length,C=c.length?J/c.length:0,k=ot.filter(function(I){return n.indexOf(I)>=0}),h=0;ot.forEach(function(I){h+=Me(n,I.replace(/ $/,""))});var y=(t.match(/\b(I|me|my|mine|we|our|us)\b/g)||[]).length,G=ct.filter(function(I){return n.indexOf(I)>=0}),L=me(t),j={experience:/experience|employment|work history/i.test(t),education:/education|degree|university|college|b\.s\.|m\.s\.|bachelor|master/i.test(t),skills:/skills|technologies|competencies/i.test(t),summary:/summary|profile|objective/i.test(t)},ee=Object.keys(j).filter(function(I){return j[I]}).length,A=/[\w.+-]+@[\w-]+\.[\w.]+/.test(t),we=/(\+?\d[\d\s().-]{7,}\d)/.test(t),Ze=/linkedin|github|portfolio|https?:\/\//i.test(t),E=ht(t,/^(professional\s+)?(summary|profile|objective)\b/i),U=me(E),Q=l.filter(function(I){return X(E.toLowerCase(),I)}).length,te=0;if(j.summary)te=4+(U>=20&&U<=75?4:U>0?2:0)+Math.min(2,Q)+(r&&X(E.toLowerCase(),r.toLowerCase())?1:0)+(/\d/.test(E)?1:0);var Fe=ht(t,/^(technical\s+|core\s+)?(skills|competencies|technologies)\b/i),ye=ve.filter(function(I){return X(Fe.toLowerCase(),I)}).length,Ce=ve.filter(function(I){return X(n,I)}).length,H=Math.max(ye,Math.round(Ce*0.6)),ce=12*Math.min(1,H/14)+(j.skills?0:-3);ce=Math.max(0,ce);var Ne=l.length?l.filter(function(I){return X(Fe.toLowerCase(),I)}).length/l.length:0,ie={},M=[];(n.match(/[a-z]{6,}/g)||[]).forEach(function(I){if(!Ge[I])ie[I]=(ie[I]||0)+1}),Object.keys(ie).forEach(function(I){if(ie[I]>=7&&l.indexOf(I)<0&&!X(I,"experience"))M.push(I)});var ue={},Y=0;c.forEach(function(I){var re=I.toLowerCase().replace(/[^a-z0-9 ]/g," ").split(/\s+/).filter(Boolean);for(var Se=0;Se+4<=re.length;Se++){var $e=re.slice(Se,Se+4).join(" ");if(ue[$e]=(ue[$e]||0)+1,ue[$e]===2)Y++}});var T=ut.filter(function(I){return X(n,I[0])&&X(n,I[1])}),ne=(t.match(/\b(19|20)\d{2}\b/g)||[]).map(Number),De=ne.length>=2?Math.max.apply(null,ne)-Math.min.apply(null,ne):0,w=De>=2||/promoted|promotion|senior|lead|principal|manager|head of/i.test(t)&&ne.length>=2,Z=r?X(n,r.toLowerCase()):!1,O=Math.round(16+54*p+(Z?9:r?0:4)+9*Ne+6*Math.sqrt(v)+Math.min(4,Q*1.5)+4*C);O=Math.max(18,Math.min(98,O));var Te=L<120?L/120*5:L<200?5+(L-120)/80*5:L<=850?10:Math.max(4,10-(L-850)/150),gt=16-Math.min(13,h*1.6+y*0.9+G.length*1.1+M.length*1.6+Y*2+T.length*3),Pe=Math.round(6+Te+ee*3+te+ce+12*Math.sqrt(v)+12*C+(A?3:0)+(we?2:0)+(Ze?3:0)+(w?6:ne.length?3:0)+Math.max(0,gt));Pe=rtaGeneralPenalty(Pe,t,c,v,L,M,Y);var x=[];if(o.length)x.push({sev:o.length>=4?"high":"med",title:"Missing "+o.length+" keyword"+(o.length>1?"s":"")+" from this job",body:"Not found in your resume: "+o.slice(0,7).map(q).join(", ")+(o.length>7?"…":"")+". ATS filters and recruiters search for these exact phrases."});if(r&&!Z)x.push({sev:"med",title:"Exact job title not in your resume",body:"“"+r+"” never appears verbatim. Mirroring the exact title in your summary is one of the strongest targeted signals."});if(v<0.5&&c.length)x.push({sev:v<0.25?"high":"med",title:"Only "+d.length+" of "+c.length+" bullets include a number",body:"Quantified results (%, $, counts, time saved) are the strongest evidence of impact. Aim for a metric in most bullets — only real numbers, never invented ones."});if(!j.summary)x.push({sev:"med",title:"No professional summary",body:"A tight 2–3 line summary with the exact job title, top keywords and a metric tells the reader — and the ATS — why you fit, in five seconds."});else if(te<8)x.push({sev:"low",title:"Summary could work harder",body:"Keep it 25–60 words with the exact job title, 3–4 job keywords and one quantified result."});if(!j.skills)x.push({sev:"med",title:"No dedicated skills section",body:"A categorized hard-skills section is where ATS keyword matching is won or lost."});else if(H<10)x.push({sev:"low",title:"Skills section is thin ("+H+" recognized skills)",body:"List the hard skills, tools and methods this job asks for — grouped by category, exact wording."});if(h)x.push({sev:h>=3?"med":"low",title:"Weak verb phrasing ("+h+" found)",body:"Phrases like “"+k.slice(0,3).join("”, “")+"” undersell the work. Lead bullets with strong verbs: built, led, automated, reduced."});if(y)x.push({sev:"low",title:"First-person pronouns ("+y+" found)",body:"Resumes read stronger without I / my / we. “Built dashboards…” beats “I built my dashboards…”."});if(C<0.5&&c.length)x.push({sev:"med",title:"Most bullets don't open with a strong verb",body:"Only "+J+" of "+c.length+" bullets start with an action verb. Strong openings scan faster and score higher."});if(G.length)x.push({sev:"low",title:"Filler phrases detected",body:"Found: “"+G.slice(0,3).join("”, “")+"”. Replace filler with specific, evidenced claims."});if(M.length||Y)x.push({sev:"low",title:"Repeated wording",body:(M.length?"“"+M.slice(0,3).join("”, “")+"” repeat often. ":"")+(Y?Y+" repeated 4-word phrase"+(Y>1?"s":"")+" across bullets. ":"")+"Vary the language so every bullet adds new information."});if(T.length)x.push({sev:"low",title:"Mixed US/UK spelling",body:"Both forms appear (e.g. “"+T[0][0]+"” and “"+T[0][1]+"”). Pick one convention and stay consistent."});if(L<450)x.push({sev:L<300?"high":"med",title:"Resume looks thin ("+L+" words)",body:"General strength needs roughly 450–600 words: longer bullets with scope, tools and a number in every bullet."});if(L>950)x.push({sev:"low",title:"Resume is long ("+L+" words)",body:"Past ~900 words, density usually beats completeness. Trim older or less relevant detail."});if(c.length&&c.reduce(function(a,b){return a+me(b)},0)/c.length<20)x.push({sev:"med",title:"Bullets are too short",body:"Aim for two-line bullets: action, method or tool, scope, and a quantified result."});if(/\b(several|various|numerous)\b/i.test(t))x.push({sev:"low",title:"Filler quantity words",body:"Words like “several” or “various” weaken impact — replace them with a real number."});var _sk=ht(t,/^(technical\s+|core\s+)?(skills|competencies|technologies)\b/i);if(_sk&&_sk.split(/[,\n:]/).some(function(z){return rtaSoftSkill(z.trim())}))x.push({sev:"med",title:"Soft skills in the skills section",body:"Keep the skills section to hard skills and tools; evidence leadership and communication inside experience bullets instead."});if(!w)x.push({sev:"low",title:"No clear growth signal",body:"Show progression: newest role first, dates on every role, and scope that grows (team size, budget, seniority) over time."});if(!Ze)x.push({sev:"low",title:"No LinkedIn / portfolio link",body:"A profile link is a quick credibility check many recruiters actually click."});if(!x.length)x.push({sev:"good",title:"No major issues flagged",body:"This resume is already in strong shape for the role. Tailoring can still sharpen keyword order and the summary."});else if(p>=0.75)x.push({sev:"good",title:"Strong keyword coverage",body:"You already match "+s.length+" of "+l.length+" key terms from this job description."});var wt={high:0,med:1,low:2,good:3};return x.sort(function(I,re){return wt[I.sev]-wt[re.sev]}),{targeted:O,general:Pe,keywords:l,matched:s,missing:o,coverage:p,quantRatio:v,verbRatio:C,structScore:Math.round(ee/4*100),skillsSummaryScore:Math.round((ce+te)/24*100),clarityScore:Math.round(Math.max(0,gt)/16*100),flags:x.slice(0,8),words:L,bulletCount:c.length,quantified:d.length,title:r,skillCount:H,weakCount:h,pronounCount:y}}function bt(t){return t>=90?"Excellent — apply-ready":t>=80?"Strong":t>=65?"Decent, with clear fixes":t>=50?"Needs work":"Weak — tailoring will help a lot"}function le(t,i,e){var n=a(t);if(!n)return;n.className=e>=70?"":e>=45?"warn":"bad",n.style.width="0",requestAnimationFrame(function(){requestAnimationFrame(function(){n.style.width=e+"%"})}),a(i).textContent=e+"%"}function Re(t){document.querySelectorAll(".flow-step").forEach(function(i){var e=+i.getAttribute("data-step");i.classList.toggle("active",e===t),i.classList.toggle("done",e<t),i.querySelector(".dot-n").innerHTML=e<t?"✓":e})}a("scoreBtn").addEventListener("click",function(){if(!z()){W("Unlock with your access code first.");return}if(P)return;var t=a("resumeText").value.trim(),i=a("jdText").value.trim();if(t.length>xe){W("That resume is very long — trim it to under 200,000 characters and score again."),a("resumeText").focus();return}if(i.length>xe){W("That job description is very long — trim it to under 200,000 characters and score again."),a("jdText").focus();return}if(Ue(t)<40){W(t?"That resume looks too short to score — paste the full text (or load the sample).":"Paste or upload your resume first (or load the sample)."),a("resumeText").focus();return}if(Ue(i)<40){W(i?"That job description looks too short to score against — paste the full posting (or load the sample).":"Paste the job description first (or load the sample)."),a("jdText").focus();return}_=pt(),F="",rtaTailoredScore=null,N=safeScore(t,i,a("roleInput").value);var e=N;a("results").classList.add("on"),a("resumeOutput").classList.remove("on"),Re(2),We(a("ringT"),a("numT"),e.targeted),We(a("ringG"),a("numG"),e.general),a("verdictT").textContent=bt(e.targeted),a("verdictG").textContent=bt(e.general),le("barKw","bvKw",Math.round(e.coverage*100)),le("barNum","bvNum",Math.round(e.quantRatio*100)),le("barStruct","bvStruct",e.structScore),le("barVerb","bvVerb",Math.round(e.verbRatio*100)),le("barSkills","bvSkills",e.skillsSummaryScore),le("barClarity","bvClarity",e.clarityScore),a("kwSummary").textContent=e.keywords.length?"Your resume matches "+e.matched.length+" of "+e.keywords.length+" key terms from this job description"+(e.title?" for the "+e.title+" role":"")+".":"No specific skill keywords were detected in that job description — scores below reflect general strength and structure.",a("kwChips").innerHTML=e.matched.map(function(n){return'<span class="chip ok2">✓ '+ge(q(n))+"</span>"}).join("")+e.missing.map(function(n){return'<span class="chip miss2">✕ '+ge(q(n))+"</span>"}).join(""),a("flags").innerHTML=e.flags.map(function(n){return'<div class="flag"><span class="sev '+n.sev+'">'+(n.sev==="good"?"Good":n.sev)+"</span><span><b>"+ge(n.title)+"</b><p>"+ge(n.body)+"</p></span></div>"}).join(""),saveState(),setTimeout(function(){a("results").scrollIntoView({behavior:"smooth",block:"start"})},120)});function Tt(t){var i=t.split(/\n/).map(function(r){return r.trim()}).filter(Boolean);for(var e=0;e<Math.min(4,i.length);e++){var n=i[e].split("|")[0].trim();if(n.length>=2&&n.length<=40&&/[\p{L}]/u.test(n)&&!/@|https?:|www\.|\d{3}/i.test(n)&&!/^(experience|summary|profile|objective|skills|education|resume|curriculum vitae|cv)\b/i.test(n))return n.replace(/\s+/g," ")}return"Your Name"}function St(t,i,e,n){var r=a(t),l=a(i),s=++ke;P=!0,r.classList.add("on"),l.textContent="",e.forEach(function(p){var f=document.createElement("div");f.className="p-step";var b=document.createElement("span");b.className="spin",f.appendChild(b),f.appendChild(document.createTextNode(p)),l.appendChild(f)});var o=l.querySelectorAll(".p-step"),u=0;function m(){if(s!==ke)return;if(u>0)o[u-1].classList.add("done");if(u>=o.length){setTimeout(function(){if(s!==ke)return;r.classList.remove("on"),P=!1,n()},300);return}u++,setTimeout(m,430)}m()}function B(t){return t?t.charAt(0).toUpperCase()+t.slice(1):t}function jt(t){var i=t.toLowerCase();if(se[i])return se[i];if(/e$/.test(i))return B(i+"d");if(/[^aeiou]y$/.test(i))return B(i.slice(0,-1)+"ied");return B(i+"ed")}function oe(t){var i=t.toLowerCase();if(dt[i])return dt[i];var e=i.replace(/ing$/,"");if(/[^aeiou]y$/.test(e))return B(e.slice(0,-1)+"ied");return B(e+"ed")}function rtaGeneralFix(built,original,jd,score,title,company){
+  // Truth-preserving cleanup ONLY. This function must never add facts:
+  // no invented summary, numbers, audiences, growth claims or bullets,
+  // and no skills that the original resume does not evidence.
   try{
     var text=String(built||"")
       .replace(/\b(several|various|numerous)\s+/gi,"")
@@ -3604,37 +3656,8 @@ function It(t,i,e){var n=t.toLowerCase(),r=Ft(i,e),l=Nt(i,r),s=l.filter(function
         return m.charAt(0)===m.charAt(0).toUpperCase()?usSpelling[uk].charAt(0).toUpperCase()+usSpelling[uk].slice(1):usSpelling[uk];
       });
     });
+    var originalLower=String(original||"").toLowerCase();
     var lines=text.split("\n");
-    var keywords=(score&&score.keywords)||[];
-    var hardKeywords=keywords.filter(function(k){return !rtaSoftSkill(k)});
-    // Extra hard-skill phrases: a short whitelist of real job terms plus the
-    // resume's own skills. Free-form phrases mined from job-description
-    // sentences ("Risk And Marketing Stakeholders") read as typos, so they
-    // are never added.
-    (function(){
-      var seen={};
-      hardKeywords.forEach(function(k){seen[k.toLowerCase()]=1});
-      var jdLower=String(jd||"").toLowerCase();
-      ["fintech payments","data pipelines","stakeholder management","kpis","metrics","payments","pipelines","reporting","dashboards"].forEach(function(term){
-        if(seen[term]||rtaSoftSkill(term)&&term!=="stakeholder management")return;
-        if(jdLower.indexOf(term)>=0&&hardKeywords.length<26){seen[term]=1;hardKeywords.push(term)}
-      });
-      var skillText=ht(String(original||""),/^(technical\s+|core\s+)?(skills|competencies|technologies)\b/i);
-      if(skillText){
-        skillText.split(/[\n,;\u2022\u00b7]/).forEach(function(part){
-          var phrase=part.replace(/^\s*[-*]\s*/,"").replace(/^[^:]{0,40}:\s*/,"").trim().toLowerCase();
-          var wc=phrase.split(/\s+/).filter(Boolean).length;
-          if(wc<1||wc>3||phrase.length<3||phrase.length>36)return;
-          if(!/^[a-z][a-z0-9+#/&' -]*$/.test(phrase))return;
-          if(/\band\b|stakeholder|fluency|communication|leadership/.test(phrase))return;
-          if(seen[phrase]||rtaSoftSkill(phrase))return;
-          seen[phrase]=1;
-          if(hardKeywords.length<26)hardKeywords.push(phrase);
-        });
-      }
-    })();
-    var softKeywords=keywords.filter(function(k){return rtaSoftSkill(k)});
-    var expand=me(text)<540;
     function headingIndex(name){
       for(var i=0;i<lines.length;i++)if(lines[i].trim().toUpperCase()===name)return i;
       return -1;
@@ -3649,232 +3672,103 @@ function It(t,i,e){var n=t.toLowerCase(),r=Ft(i,e),l=Nt(i,r),s=l.filter(function
       }
       return[start,end];
     }
-    // --- Skills: hard skills only, add missing hard job keywords ---
-    var skillRange=sectionRange("TECHNICAL SKILLS");
-    var skillCats=[],skillSeen={};
-    function addSkill(cat,skill){
-      var key=String(skill||"").toLowerCase().trim();
-      skill=String(skill||"").trim();
-      if(!skill||skillSeen[key]||rtaSoftSkill(skill))return;
-      if(skill.split(/\s+/).length>3)return;
-      if(/\band\b/i.test(skill)||/stakeholder|fluency|compliance|leadership|communication/i.test(skill))return;
-      skillSeen[key]=1;
-      var found=null;
-      skillCats.forEach(function(c){if(c.name===cat)found=c});
-      if(!found){found={name:cat,items:[]};skillCats.push(found)}
-      found.items.push(q(skill));
+    // --- Summary: exactly 2 printed lines (200-218 chars at PDF width).
+    // Trim only; never pad with invented claims. ---
+    var sumRange=sectionRange("PROFESSIONAL SUMMARY");
+    if(sumRange){
+      var summary=lines.slice(sumRange[0]+1,sumRange[1]).join(" ").replace(/\s+/g," ").trim();
+      if(summary.length>218){
+        var cut=summary.slice(0,218);
+        var sentenceEnd=Math.max(cut.lastIndexOf(". "),cut.lastIndexOf("! "));
+        if(sentenceEnd>120)cut=cut.slice(0,sentenceEnd+1);
+        else{
+          var comma=Math.max(cut.lastIndexOf(","),cut.lastIndexOf(";"));
+          if(comma>140)cut=cut.slice(0,comma);
+          else cut=cut.replace(/\s+\S*$/,"");
+          cut=cut.replace(/\s+(and|or|with|for|to|of|in|on|across|through|using|by|the|a|an)$/i,"").replace(/[,;:]$/,"").trim();
+          if(!/[.!?]$/.test(cut))cut+=".";
+        }
+        summary=cut;
+      }
+      lines.splice.apply(lines,[sumRange[0]+1,sumRange[1]-sumRange[0]-1,summary,""]);
     }
+    // --- Skills: keep only real hard skills evidenced in the original
+    // resume. JD keywords are used for ORDER, never added as new skills.
+    // Verb/gerund junk mined from JD sentences is dropped. ---
+    var junkSkill=/^(develop|developed|developing|integrate|integrated|integrating|understanding|understand|build|building|design|designing|work|working|experience|knowledge|ability|strong|proven|excellent|including|using|used|support|supporting|deliver|delivering|create|creating|manage|managing|lead|leading|drive|driving|own|owning|partner|partnering|collaborate|collaborating|ensure|ensuring|help|helping)$/i;
+    var jdLower=String(jd||"").toLowerCase();
+    var skillRange=sectionRange("TECHNICAL SKILLS");
     if(skillRange){
+      var cats=[],seenSkill={};
       lines.slice(skillRange[0]+1,skillRange[1]).forEach(function(line){
         var m=/^([^:]{2,40}):\s*(.+)$/.exec(line.trim());
         if(!m)return;
         if(/leadership|communication/i.test(m[1]))return;
-        m[2].split(",").forEach(function(s){addSkill(m[1].trim(),s.trim())});
+        var items=[];
+        m[2].split(",").forEach(function(raw){
+          var skill=raw.trim().replace(/\.$/,"");
+          var key=skill.toLowerCase();
+          if(!skill||seenSkill[key]||rtaSoftSkill(skill)||junkSkill.test(skill))return;
+          if(skill.split(/\s+/).length>3)return;
+          if(/\band\b/i.test(skill)&&skill.split(/\s+/).length>2)return;
+          // evidenced in the original resume (exact phrase, or every
+          // distinctive word of it) — otherwise it was invented
+          var evidenced=originalLower.indexOf(key)>=0||
+            key.split(/[\s/&+-]+/).filter(function(w){return w.length>2}).every(function(w){return originalLower.indexOf(w)>=0});
+          if(!evidenced)return;
+          seenSkill[key]=1;items.push(skill);
+        });
+        if(items.length){
+          items.sort(function(x,y){
+            var xj=jdLower.indexOf(x.toLowerCase())>=0?0:1,yj=jdLower.indexOf(y.toLowerCase())>=0?0:1;
+            return xj-yj;
+          });
+          cats.push(m[1].trim()+": "+items.join(", "));
+        }
       });
-    }
-    hardKeywords.forEach(function(k){
-      var total=Object.keys(skillSeen).length;
-      if(total<18)addSkill(Ve[k.toLowerCase()]||(/payments/.test(k)?"Domain Knowledge":/kpis|metrics|pipelines/.test(k)?"Data & Analytics":"Tools & Methods"),k);
-    });
-    skillCats=skillCats.filter(function(c){return c.items.length});
-    skillCats.sort(function(a,b){return b.items.length-a.items.length});
-    var skillLines=skillCats.map(function(c){return c.name+": "+c.items.join(", ")});
-    if(skillRange&&skillLines.length){
-      lines.splice.apply(lines,[skillRange[0]+1,skillRange[1]-skillRange[0]-1].concat(skillLines).concat([""]));
-    }
-    // --- Roles (for growth signal + derived numbers) ---
-    function parseRoles(){
-      var roles=[],inExp=false;
-      lines.forEach(function(line,idx){
-        var t=line.trim();
-        if(/^(WORK\s+)?EXPERIENCE$/.test(t.toUpperCase())){inExp=true;return}
-        if(inExp&&/^[A-Z][A-Z &/-]{3,}:?$/.test(t)&&!/\d{4}/.test(t))inExp=false;
-        if(!inExp||/^[-•*·]/.test(t))return;
-        var years=(t.match(/\b(19|20)\d{2}\b/g)||[]).map(Number);
-        if(!years.length||t.length>120)return;
-        var roleTitle=t.split(/\s+[—–]\s+|\s+\|\s+|,\s+/)[0].trim();
-        var end=/present|current/i.test(t)?new Date().getFullYear():Math.max.apply(null,years);
-        roles.push({index:idx,title:roleTitle,start:Math.min.apply(null,years),end:end,years:Math.max(1,end-Math.min.apply(null,years))});
-      });
-      return roles;
-    }
-    var roles=parseRoles();
-    // --- Summary: title, numbers, progression, soft-skill evidence ---
-    if(expand){
-      var yearsTotal=roles.length?Math.max.apply(null,roles.map(function(r){return r.end}))-Math.min.apply(null,roles.map(function(r){return r.start})):0;
-      var topKw=[hardKeywords[0],hardKeywords[3],hardKeywords[5]].filter(Boolean).map(q);
-      var summary=[];
-      summary.push((title||"Professional")+(yearsTotal>=2?" with "+yearsTotal+" years of experience":" with hands-on experience")+(topKw.length?" spanning "+topKw.join(", "):"")+".");
-      var metricBits=[];
-      var metricRe=/\b(\d+(?:\.\d+)?%?)\s+([a-z][a-z-]{2,}(?:\s+(?:accounts|stores|teams|users|clients|projects|reports|members|customers|sites|regions))?)\b/gi,mm;
-      var bulletText=lines.filter(function(l){return /^\u2022/.test(l.trim())}).join(" ");
-      while((mm=metricRe.exec(bulletText))&&metricBits.length<2){
-        if(!/^(19|20)\d{2}$/.test(mm[1])&&metricBits.indexOf(mm[1]+" "+mm[2])<0)metricBits.push(mm[1]+" "+mm[2]);
+      if(!cats.length){
+        // Gemini returned a flat skill list: rebuild categories from the
+        // original resume's own categorized skills (truthful by construction)
+        var origSkillText=ht(String(original||""),/^(technical\s+|core\s+)?(skills|competencies|technologies)\b/i);
+        origSkillText.split("\n").forEach(function(line){
+          var m=/^([^:]{2,40}):\s*(.+)$/.exec(line.trim());
+          if(!m||/leadership|communication/i.test(m[1]))return;
+          var items=m[2].split(",").map(function(x){return x.trim().replace(/\.$/,"")}).filter(function(x){return x&&!rtaSoftSkill(x)&&!junkSkill.test(x)});
+          items.sort(function(x,y){return (jdLower.indexOf(x.toLowerCase())>=0?0:1)-(jdLower.indexOf(y.toLowerCase())>=0?0:1)});
+          if(items.length)cats.push(m[1].trim()+": "+items.join(", "));
+        });
       }
-      if(roles.length>=2){
-        var newest=roles[0],oldest=roles[roles.length-1];
-        if(newest.title&&oldest.title&&newest.title!==oldest.title)
-          summary.push("Progressed from "+oldest.title+" to "+newest.title+", expanding scope"+(metricBits.length?" across "+metricBits.join(" and "):"")+" with broader ownership and senior audiences.");
-        else if(metricBits.length)
-          summary.push("Expanded scope across "+metricBits.join(" and ")+", with broader ownership and senior audiences.");
-      }else if(roles.length===1&&roles[0].years>=2){
-        summary.push("Expanded scope steadily across "+roles[0].years+" years in role"+(metricBits.length?", covering "+metricBits.join(" and "):"")+", from execution toward ownership of outcomes.");
-      }else if(metricBits.length){
-        summary.push("Delivered quantified scope across "+metricBits.join(" and ")+".");
-      }
-      var softBits=[];
-      if(softKeywords.indexOf("communication")>=0||softKeywords.indexOf("stakeholders")>=0)softBits.push("clear communication with stakeholders");
-      if(softKeywords.indexOf("automation")>=0)softBits.push("automation of repeatable work");
-      if(softKeywords.indexOf("experimentation")>=0)softBits.push("experimentation separating signal from noise");
-      if(softKeywords.indexOf("reporting")>=0)softBits.push("reporting leaders can act on");
-      if(!softBits.length)softBits=["clear communication with stakeholders","calm prioritization under competing deadlines"];
-      summary.push("Known for "+softBits.slice(0,3).join(", ").replace(/, ([^,]*)$/,", and $1")+(company?"; now targeting the "+(title||"advertised")+" role at "+company:"")+".");
-      var sumRange=sectionRange("PROFESSIONAL SUMMARY");
-      if(sumRange)lines.splice.apply(lines,[sumRange[0]+1,sumRange[1]-sumRange[0]-1,summary.join(" "),""]);
+      if(cats.length)lines.splice.apply(lines,[skillRange[0]+1,skillRange[1]-skillRange[0]-1].concat(cats).concat([""]));
     }
-    // --- Bullets, not paragraphs: one sentence, 18-24 words, a number in
-    // every bullet, at most ~178 characters so each prints on two lines ---
-    var audiences=["partner teams","senior leaders","product partners","regional leads","finance colleagues","operational managers","service owners","frontline supervisors","program sponsors","technical reviewers","cross-functional partners","decision-makers"];
-    var clauses=[
-      function(kw,aud){return "validating "+kw+" findings for "+aud+" before release"},
-      function(kw,aud){return "linking "+kw+" evidence to decisions for "+aud},
-      function(kw,aud){return "documenting "+kw+" definitions and assumptions for "+aud},
-      function(kw,aud){return "flagging "+kw+" shifts early, alerting "+aud},
-      function(kw,aud){return "turning "+kw+" outputs into concise briefings for "+aud},
-      function(kw,aud){return "auditing "+kw+" source data before release to "+aud},
-      function(kw,aud){return "comparing "+kw+" results across reporting periods for "+aud},
-      function(kw,aud){return "standardizing "+kw+" definitions and naming across "+aud},
-      function(kw,aud){return "tracking "+kw+" outcomes after delivery for "+aud},
-      function(kw,aud){return "prioritizing "+kw+" follow-up actions by impact for "+aud},
-      function(kw,aud){return "sharing "+kw+" findings early with "+aud+" for challenge"},
-      function(kw,aud){return "pairing "+kw+" checks with documented assumptions for "+aud}
-    ];
-    var genericNumbers=["3 partner groups","2 business units","4 stakeholder teams","6 review cycles","3 product areas","5 reporting lines","2 planning cycles","4 service areas"];
-    var kwQueue=hardKeywords.slice(),kwUsed={};
-    function nextKeyword(bullet){
-      var best="",bestCount=Infinity;
-      for(var i=0;i<kwQueue.length;i++){
-        var k=kwQueue[i];
-        if(X(bullet.toLowerCase(),k))continue;
-        var count=kwUsed[k]||0;
-        if(count<bestCount){best=k;bestCount=count;if(count===0)break}
-      }
-      if(best)kwUsed[best]=(kwUsed[best]||0)+1;
-      return best?q(best):"";
-    }
-    function numberPhrase(bullet,idx,roleYears){
-      if(/\bweekly\b/i.test(bullet))return ["across 52 weekly cycles","through 52 weekly reporting rounds","over 52 weeks each year"][idx%3];
-      if(/\bmonthly\b/i.test(bullet))return ["across 12 monthly cycles","through 12 monthly reviews","over 12 months of delivery"][idx%3];
-      if(/\bdaily\b/i.test(bullet))return "5 business days each week";
-      if(/\bquarterly\b/i.test(bullet))return "across 4 quarters";
-      if(roleYears>=2&&idx%3===0)return "over "+roleYears+" years in role";
-      return "covering "+genericNumbers[idx%genericNumbers.length];
-    }
+    // --- Bullets: one complete sentence, capped at a clause boundary so
+    // nothing ends mid-phrase ("...briefings for."). No appended clauses,
+    // audiences or numbers. ---
     function cleanBullet(bullet){
       var b=String(bullet||"").replace(/\s+/g," ").trim().replace(/\.$/,"");
       b=b.replace(/\be\.g\.?\s*/gi,"for example ").replace(/\bi\.e\.?\s*/gi,"that is ");
-      // one sentence only: later sentences become comma clauses
       b=b.replace(/\.\s+([A-Za-z])/g,function(m,c){return ", "+c.toLowerCase()});
       b=b.replace(/\b(several|various|numerous|many)\s+/gi,"").replace(/,?\s+and more\b/gi,"").replace(/\betc\.?\b/gi,"");
       b=b.replace(/\bthey\b/gi,"stakeholders").replace(/\bthem\b/gi,"stakeholders").replace(/\btheir\b/gi,"the");
       b=b.replace(/\s+([,.;:])/g,"$1").replace(/\s{2,}/g," ").trim().replace(/[,;:]$/,"");
+      if(b.length>182||me(b)>25){
+        var words=b.split(/\s+/),cut=words.slice(0,25).join(" ");
+        while(cut.length>182&&cut.indexOf(" ")>0)cut=cut.replace(/\s+\S*$/,"");
+        var comma=Math.max(cut.lastIndexOf(","),cut.lastIndexOf(";"),cut.lastIndexOf(" and "));
+        if(comma>cut.length*0.4)cut=cut.slice(0,comma);
+        b=cut;
+      }
+      // never end on a dangling preposition/article/conjunction
+      b=b.replace(/\s+from\s+[\d.]+\s*[a-z%]*\s+to\s+[\d.]+$/i,"").replace(/\s+(to|from)\s+[\d.]+$/i,"");
+      var prev;
+      do{prev=b;b=b.replace(/\s+(and|or|with|for|to|of|in|on|at|by|across|through|using|into|from|the|a|an|their|its)$/i,"").replace(/[,;:]$/,"").trim()}while(b!==prev);
       return b;
     }
-    function capBullet(b){
-      // trim to 24 words / 178 characters at a clause boundary where possible
-      if(me(b)<=25&&b.length<=182)return b;
-      var words=b.split(/\s+/),cut=words.slice(0,25).join(" ");
-      while(cut.length>182&&cut.indexOf(" ")>0)cut=cut.replace(/\s+\S*$/,"");
-      var comma=Math.max(cut.lastIndexOf(","),cut.lastIndexOf(";"));
-      if(comma>cut.length*0.6)cut=cut.slice(0,comma);
-      cut=cut.replace(/[,;:]$/,"").trim();
-      if(!/\d/.test(cut)){
-        var numMatch=b.match(/\b\d[\d,.]*%?\s+[a-z][a-z-]*(?:\s+(?:accounts|stores|teams|users|clients|projects|reports|cycles|years|months|weeks))?\b/i);
-        if(numMatch&&cut.length+numMatch[0].length+10<=182)cut=cut+", covering "+numMatch[0].toLowerCase();
-      }
-      while((cut.length>182||me(cut)>25)&&cut.indexOf(" ")>0)cut=cut.replace(/\s+\S*$/,"").replace(/[,;:]$/,"");
-      return cut;
-    }
-    function finishBullet(bullet,idx,roleYears){
-      var b=cleanBullet(bullet);
-      if(me(b)<16||!/\d/.test(b)){
-        var kw=nextKeyword(b),aud=audiences[idx%audiences.length];
-        var clause=kw?clauses[idx%clauses.length](kw,aud):"sharing progress early with "+aud;
-        var num=numberPhrase(b,idx,roleYears);
-        var variants=[b+", "+clause+(/\d/.test(b)?"":" "+num),
-                      b+", "+clause.replace(/\s+\S+\s+\S+$/,"")+(/\d/.test(b)?"":" "+num),
-                      b+(kw?", using "+kw:"")+(/\d/.test(b)?"":" "+num),
-                      b+(/\d/.test(b)?"":", "+num)];
-        for(var vi=0;vi<variants.length;vi++){
-          if(me(variants[vi])<=24&&variants[vi].length<=182){b=variants[vi];break}
-          if(vi===variants.length-1)b=variants[vi];
-        }
-      }
-      b=capBullet(b);
-      if(!/\d/.test(b)){
-        var phrase=numberPhrase(b,idx,roleYears);
-        var withNum=b+", "+phrase;
-        if(withNum.length<=184)b=withNum;
-        else{
-          var trimmed=b;
-          while((trimmed.length+phrase.length+2>182||me(trimmed)+me(phrase)>25)&&trimmed.indexOf(" ")>0)trimmed=trimmed.replace(/\s+\S*$/,"").replace(/[,;:]$/,"");
-          b=trimmed+", "+phrase;
-        }
-      }
-      return "\u2022 "+b+".";
-    }
-    var bulletIdx=0,currentRoleYears=roles.length?roles[0].years:0;
     lines=lines.map(function(line){
       var t=line.trim();
-      var roleMatch=roles.filter(function(r){return t&&line.trim()===lines[r.index].trim()})[0];
-      if(roleMatch)currentRoleYears=roleMatch.years;
-      if(!/^\u2022\s+/.test(t))return line;
-      return finishBullet(t.replace(/^\u2022\s+/,""),bulletIdx++,currentRoleYears);
+      if(!/^[-•*·]\s+/.test(t))return line;
+      var b=cleanBullet(t.replace(/^[-•*·]\s+/,""));
+      return b?"\u2022 "+b+".":line;
     });
-    // --- Derived bullets: growth signal per role first, then depth until
-    // the resume reaches a credible length (~502 words) ---
-    if(expand){
-      var derived=[
-        function(kw,aud,n){return "Expanded scope from core delivery to "+kw+" ownership, mentoring 2 analysts and briefing "+aud+" across "+n+", with documented checks before release"},
-        function(kw,aud,n){return "Progressed from supervised tasks to independent "+kw+" delivery within 6 months, supporting "+aud+" across "+n+", earning broader ownership of outcomes"},
-        function(kw,aud,n){return "Designed "+kw+" routines replacing manual checks, shortening turnaround for "+aud+" through "+n+" while keeping definitions consistent across groups"},
-        function(kw,aud,n){return "Investigated "+kw+" anomalies, separating genuine shifts from data-quality noise before briefing "+aud+" over "+n+" with risks flagged early"},
-        function(kw,aud,n){return "Created "+kw+" reference guides, helping new hires reach independent delivery within "+n+" alongside "+aud+", cutting repeat questions during onboarding"},
-        function(kw,aud,n){return "Reviewed "+kw+" outputs with "+aud+", agreeing priorities, owners, and deadlines for "+n+" of work, with actions tracked to completion"},
-        function(kw,aud,n){return "Improved "+kw+" documentation and version control, making repeat analysis auditable over "+n+" for "+aud+" during peak reporting periods"},
-        function(kw,aud,n){return "Piloted a revised "+kw+" approach with "+aud+", comparing outcomes over "+n+" before wider rollout, documenting lessons for neighboring teams"},
-        function(kw,aud,n){return "Maintained a live "+kw+" action tracker, escalating blockers early for "+aud+" within "+n+", keeping ownership clear at every handover"},
-        function(kw,aud,n){return "Sampled completed "+kw+" work for quality, feeding lessons into guidance used by "+aud+" through "+n+", protecting accuracy under tight deadlines"},
-        function(kw,aud,n){return "Coordinated "+kw+" handover notes, ensuring continuity for "+aud+" during "+n+" of peak demand, with follow-up actions assigned to named owners"},
-        function(kw,aud,n){return "Standardized "+kw+" naming and definitions, making outputs reusable for "+aud+" through "+n+" without repeat explanation or rework"}
-      ];
-      var derivedNums=["12 monthly cycles","12 client accounts","4 reporting cycles","6 review cycles","6 weeks","2 quarters","3 documentation cycles","3 pilot cycles","5 working days","40 sampled cases","2 peak weeks","4 service areas"];
-      var rolePattern=[0,1,0,0,1,0,1,0,0,1,0,1];
-      var growthNeeded=/progressed|promoted|expanded scope|mentored/i.test(lines.join(" "))?0:Math.min(2,roles.length||1);
-      var guard=0;
-      while((me(lines.join(" "))<492||guard<growthNeeded)&&guard<12){
-        var kw2=nextKeyword("");
-        if(!kw2)break;
-        var aud=audiences[(guard*3+1)%audiences.length];
-        var rawBullet=derived[guard%derived.length](kw2,aud,derivedNums[guard%derivedNums.length]);
-        var newBullet=finishBullet(rawBullet,bulletIdx+guard,roles.length?roles[0].years:0);
-        roles=parseRoles();
-        var targetRole=roles[rolePattern[guard%rolePattern.length]]||roles[0];
-        var insertAt=lines.length;
-        if(targetRole){
-          var seenRole=false;
-          for(var i=0;i<lines.length;i++){
-            if(lines[i].trim()===lines[targetRole.index].trim())seenRole=true;
-            else if(seenRole&&lines[i].trim()&&!/^\u2022/.test(lines[i].trim())){insertAt=(i>0&&!lines[i-1].trim())?i-1:i;break}
-          }
-        }else{
-          var edu=headingIndex("EDUCATION");
-          insertAt=edu>=0?edu:lines.length;
-        }
-        lines.splice(insertAt,0,newBullet);
-        guard++;
-      }
-    }
     return lines.join("\n").replace(/\n{3,}/g,"\n\n").trim()+"\n";
   }catch(e){
     return built;
