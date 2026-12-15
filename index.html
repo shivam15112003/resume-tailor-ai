@@ -2316,6 +2316,54 @@ function buildCover(resume,jd,role,company,keywordCount){
     " to work that matters. I would welcome the opportunity to discuss how my background fits the "+title+" role. Thank you for your consideration.";
   return [name,contactLine,"","Dear Hiring Team,","",p1,"",p2,"",p3,"","Sincerely,",name].filter(function(l,idx,arr){return l!==""||arr[idx-1]!==""}).join("\n");
 }
+function rtaCoverHeader(resume){
+  var src=String(resume||"");
+  var name=Tt(src);
+  var lines=src.split(/\r?\n/).map(function(l){return l.trim()}).filter(Boolean);
+  var stop=/^(summary|profile|objective|experience|work experience|professional experience|employment history|education|skills|technical skills|core skills|core competencies|projects?|certifications?|achievements?|awards?|languages?|publications?|volunteer(ing)?|leadership|activities|interests?|references?|training|courses?)\s*:?\s*$/i;
+  var contact=[],nl=name.toLowerCase(),canStrip=name!=="Your Name";
+  for(var i=0;i<Math.min(lines.length,8);i++){
+    var l=lines[i];
+    if(stop.test(l))break;
+    if(l.toLowerCase()===nl)continue;
+    if(canStrip&&l.toLowerCase().indexOf(nl)===0){
+      l=l.slice(name.length).replace(/^[\s|•·,;–—-]+/,"").trim();
+      if(!l)continue;
+    }
+    if(l.length>200)continue;
+    var isEmail=/@/.test(l)&&l.length<=160;
+    var isLink=/linkedin|github|portfolio|https?:\/\/|www\./i.test(l);
+    var isPhone=((l.match(/\d/g)||[]).length>=7)&&l.length<=80;
+    var isLoc=/^[A-Za-z .'-]+,\s*[A-Za-z]{2,}(?:\s+[A-Za-z]{2,})?$/.test(l)&&l.length<=60;
+    if(isEmail||isLink||isPhone||isLoc)contact.push(l);
+  }
+  contact=contact.filter(function(l,idx){return contact.indexOf(l)===idx});
+  return {name:name,contact:contact.join(" | ")};
+}
+function rtaEnsureCoverHeader(text,resume){
+  var body=String(text||"").replace(/^[\uFEFF\u200B\s]+|\s+$/g,"");
+  if(!body)return body;
+  var h=rtaCoverHeader(resume);
+  if(!h.name||h.name==="Your Name")return body;
+  var header=h.name+(h.contact?"\n"+h.contact:"");
+  var first=body.split(/\n\s*\n/)[0]||"";
+  var low=first.toLowerCase();
+  var email=(h.contact.match(/[^\s|,;]+@[^\s|,;]+/)||[""])[0].toLowerCase();
+  var nameOk=low.indexOf(h.name.toLowerCase())>=0;
+  var contactOk=!email||low.indexOf(email)>=0;
+  var greeting=/^(dear|hello|to whom|hiring manager)/i.test(first.replace(/^[\s*_#`]+/,""));
+  if(!greeting&&nameOk&&contactOk)return body;
+  if(greeting)return header+"\n\n"+body;
+  if(nameOk&&!contactOk){
+    var nl=body.indexOf("\n");
+    var firstLine=(nl>=0?body.slice(0,nl):body).replace(/[*_#`]/g,"").trim();
+    if(firstLine.toLowerCase()===h.name.toLowerCase()){
+      var rest=(nl>=0?body.slice(nl+1):"").replace(/^\s+/,"");
+      return header+(rest?"\n\n"+rest:"");
+    }
+  }
+  return header+"\n\n"+body;
+}
 async function rtaMakeCover(){
   if(!z()){W("Unlock with your access code first.");return}
   var resume=a("resumeText").value.trim(),jd=a("jdText").value.trim();
@@ -2333,10 +2381,13 @@ async function rtaMakeCover(){
     W("Gemini is writing your cover letter…");
     try{
       var geminiText=await rtaGeminiGenerate(
-        "Write a cover letter for this job from the resume below. Three short paragraphs, 250-400 words. "+
-        "First sentence names the exact job title and company. Use the strongest real metric from the resume, mirror exact job keywords where supported, "+
+        "Write a cover letter for this job from the resume below. Start with the applicant's name on the first line and the contact details "+
+        "(email, phone, location, links) from the resume header on the next line, then a blank line before the greeting. "+
+        "Three short paragraphs, 250-400 words. "+
+        "The first sentence of the letter names the exact job title and company. Use the strongest real metric from the resume, mirror exact job keywords where supported, "+
         "evidence soft skills with real examples, no filler, no invented facts. End with a direct ask for an interview. Return only the cover letter text.\n\n"+
         "JOB TITLE: "+(role||"")+"\nCOMPANY: "+company+"\n\nJOB DESCRIPTION:\n"+jd.slice(0,8000)+"\n\nRESUME:\n"+resume.slice(0,10000));
+      geminiText=rtaEnsureCoverHeader(geminiText,resume);
       if(geminiText.length<200)throw Error("gemini-too-short");
       chosen={text:geminiText,after:scoreCover(geminiText,jd,role,company).score};
     }catch(e){
@@ -3830,12 +3881,13 @@ async function rtaAiChangeGemini(kind,instruction){
       "Apply this change to the "+(kind==="cover"?"cover letter":"resume")+" below: \""+instruction+"\". "+
       "Keep every fact truthful; do not invent employers, dates, degrees or work history; keep every employer separate with its exact name, actual title and exact dates, education/GPA verbatim once each, summary exactly 2 complete sentences (200-218 characters, never ending mid-phrase), Technical Skills categorized at 50-90 words, and every bullet a complete sentence. Job-description skills/tools may be added to Technical Skills in exact form (candidate confirms having them). Keep every employer separate with its exact dates, never merge roles, and keep the Projects section. Never use the exact JD job title as the job title of any work-experience role for any employer; the exact JD title belongs in the summary only, and work-experience titles stay the actual title or a JD-aligned specialty title in clearly different wording. The summary must stay exactly 2 printed lines (200-218 characters, 2 sentences). "+
       (kind==="cover"
-        ? "Keep it to three short paragraphs, 250-400 words, addressed to the company and role where given. "
+        ? "Keep the applicant's name and contact header at the top unchanged. Keep it to three short paragraphs, 250-400 words, addressed to the company and role where given. "
         : "Keep it 500-560 words to fit one page, same sections in the same order, bullet points starting with •. Every bullet stays one sentence of 18-24 words and at most 175 characters (two printed lines maximum, never a paragraph), with a number in every bullet. No filler words (several, various, numerous, and more, etc.), no pronouns (I, me, my, we, our, they, them, their), consistent US spelling, and a clear growth signal in every role. ")+
       "Return only the full updated "+(kind==="cover"?"cover letter":"resume")+" text — no explanation, no markdown fences.\n\n"+
       "JOB TITLE: "+(role||"")+"\nCOMPANY: "+company+"\n\nJOB DESCRIPTION:\n"+jd.slice(0,8000)+"\n\nCURRENT TEXT:\n"+current.slice(0,12000));
     if(text.length<(kind==="cover"?120:250))throw Error("gemini-too-short");
     if(kind!=="cover")text=rtaGeneralFix(text,a("resumeText").value.trim(),jd,null,role,company);
+    else text=rtaEnsureCoverHeader(text,a("resumeText").value.trim());
     var scoreNote=rtaApplyChangedText(kind,text);
     status.textContent="Done — Gemini applied your change. "+scoreNote;
     saveState();
@@ -3921,7 +3973,7 @@ function initRecovery(){
       ["resumeText","jdText"].forEach(function(id){a(id).dispatchEvent(new Event("input"))});
     }
     if(state.geminiKey)rtaSyncGeminiKeys(state.geminiKey);
-    if(state.cover&&state.cover.text)rtaCover=state.cover;
+    if(state.cover&&state.cover.text){rtaCover=state.cover;rtaCover.text=rtaEnsureCoverHeader(rtaCover.text,a("resumeText").value);}
     if(state.tailoredScore)rtaTailoredScore=state.tailoredScore;
     var restoredWork=!!(state.inputs&&(state.inputs.resume||state.inputs.jd));
     if(state.session&&state.session.code&&(_e[state.session.code]||(state.session.label&&state.session.ms))){
@@ -4036,7 +4088,14 @@ function rtaGeneralPenalty(pe,text,bullets,quantRatio,words,repeatedWords,repeat
 function rtaFileName(kind,ext){
   var text=kind==="cover"?rtaCover.text:F;
   var name="Candidate";
-  try{name=Tt(text||"")||name}catch(e){}
+  try{
+    name=Tt(text||"")||name;
+    if(kind==="cover"&&name==="Your Name"){
+      var resumeText=a("resumeText")?a("resumeText").value:"";
+      if(resumeText)name=Tt(resumeText)||name;
+      if(name==="Your Name")name="Candidate";
+    }
+  }catch(e){}
   name=name.replace(/[^A-Za-z0-9]+/g,"_").replace(/^_+|_+$/g,"")||"Candidate";
   return name+(kind==="cover"?"_Cover_Letter.":"_Resume.")+ext;
 }
